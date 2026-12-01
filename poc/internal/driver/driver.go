@@ -19,9 +19,17 @@ import (
 	"github.com/dtalayco/allium/poc/internal/model"
 )
 
-// Driver gives access to one Device. Implementations must be safe for
-// concurrent use. Methods return an error, wrapping ErrUnreachable
-// where that applies, if the Device cannot be reached.
+// Driver gives access to one Device.
+//
+// Every implementation must meet this contract:
+//
+//   - It is safe for concurrent use.
+//   - Lists are sorted as each method states.
+//   - If the Device cannot be reached, a method returns an error
+//     wrapping ErrUnreachable.
+//   - If ctx is done, a method returns an error wrapping ctx.Err().
+//   - After Close, every method except Device and Close returns an
+//     error wrapping ErrClosed.
 type Driver interface {
 	// Device returns the ID of the Device this Driver talks to.
 	Device() model.DeviceID
@@ -39,8 +47,9 @@ type Driver interface {
 	// Interface name. Each sample's Time is when it was read.
 	Counters(ctx context.Context) (map[string]model.Counters, error)
 
-	// Close releases any resources the Driver holds. Calling other
-	// methods after Close returns an error.
+	// Close releases any resources the Driver holds. After Close,
+	// other methods (except Device) return an error wrapping
+	// ErrClosed. Calling Close more than once is allowed.
 	Close() error
 }
 

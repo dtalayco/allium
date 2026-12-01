@@ -339,6 +339,19 @@ func TestMismatchedNeighbor(t *testing.T) {
 	if err := n.SetNeighbor(ifc("leaf1", "Ethernet99"), want); err == nil {
 		t.Error("SetNeighbor on unknown Interface succeeded")
 	}
+	for _, bad := range []driver.Neighbor{
+		{RemoteInterface: "eth1"},   // no remote device
+		{RemoteDevice: "host1"},     // no remote Interface
+		{LocalInterface: "ignored"}, // nothing
+	} {
+		if err := n.SetNeighbor(leaf, bad); err == nil {
+			t.Errorf("SetNeighbor(%+v) succeeded, want error", bad)
+		}
+	}
+	// A rejected report leaves the earlier one in place.
+	if nb := neighbors(t, drv(t, n, "leaf1"))[leaf.Name]; nb != want {
+		t.Errorf("after rejected SetNeighbor, neighbor = %+v, want %+v", nb, want)
+	}
 	if err := n.HideNeighbor(ifc("leaf1", "Ethernet99")); err == nil {
 		t.Error("HideNeighbor on unknown Interface succeeded")
 	}
@@ -384,14 +397,32 @@ func TestCloseAndContext(t *testing.T) {
 	if err := d.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if _, err := d.Interfaces(context.Background()); !errors.Is(err, driver.ErrClosed) {
-		t.Errorf("Interfaces after Close: err = %v, want ErrClosed", err)
+	if err := d.Close(); err != nil {
+		t.Errorf("second Close: %v", err)
+	}
+	if d.Device() != "leaf1" {
+		t.Errorf("Device() after Close = %s, want leaf1", d.Device())
+	}
+	ctx := context.Background()
+	_, err1 := d.Interfaces(ctx)
+	_, err2 := d.Neighbors(ctx)
+	_, err3 := d.Counters(ctx)
+	for _, err := range []error{err1, err2, err3} {
+		if !errors.Is(err, driver.ErrClosed) {
+			t.Errorf("call after Close: err = %v, want ErrClosed", err)
+		}
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	cctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := drv(t, n, "leaf1").Neighbors(ctx); !errors.Is(err, context.Canceled) {
-		t.Errorf("Neighbors with cancelled context: err = %v, want context.Canceled", err)
+	live := drv(t, n, "leaf1")
+	_, err1 = live.Interfaces(cctx)
+	_, err2 = live.Neighbors(cctx)
+	_, err3 = live.Counters(cctx)
+	for _, err := range []error{err1, err2, err3} {
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("call with cancelled context: err = %v, want context.Canceled", err)
+		}
 	}
 
 	if _, err := n.Driver("nope"); err == nil {
@@ -415,6 +446,7 @@ devices:
   - name: b
     interfaces:
       - name: e0
+        admin: up
       - name: e1
 links:
   - a: a:e0
@@ -433,6 +465,9 @@ links:
 	}
 	if got, want := a["e1"], (driver.Interface{Name: "e1", Admin: model.AdminDown, Oper: model.OperDown, SpeedBps: 25_000_000_000, MTU: 9100}); got != want {
 		t.Errorf("a:e1 = %+v, want %+v", got, want)
+	}
+	if got := interfaces(t, drv(t, n, "b"))["e0"].Admin; got != model.AdminUp {
+		t.Errorf("b:e0 admin = %q, want up", got)
 	}
 	if got := oper(t, n, ifc("b", "e1")); got != model.OperDown {
 		t.Errorf("b:e1 oper = %q, want down (peer admin down)", got)
@@ -479,6 +514,34 @@ func TestLoadErrors(t *testing.T) {
 func TestLoadFileMissing(t *testing.T) {
 	if _, err := fake.LoadFile("testdata/does-not-exist.yaml"); err == nil {
 		t.Error("LoadFile of missing file succeeded")
+	}
+}
+
+func TestZeroConfigIsAdminUp(t *testing.T) {
+	n := fake.New()
+	for _, id := range []model.DeviceID{"a", "b"} {
+		if err := n.AddDevice(id); err != nil {
+			t.Fatalf("AddDevice: %v", err)
+		}
+		if err := n.AddInterface(ifc(string(id), "e0"), fake.InterfaceConfig{}); err != nil {
+			t.Fatalf("AddInterface: %v", err)
+		}
+	}
+	if err := n.AddLink(mustLink(t, ifc("a", "e0"), ifc("b", "e0"))); err != nil {
+		t.Fatalf("AddLink: %v", err)
+	}
+	got := interfaces(t, drv(t, n, "a"))["e0"]
+	if got.Admin != model.AdminUp || got.Oper != model.OperUp {
+		t.Errorf("zero-config Interface = %+v, want admin and oper up", got)
+	}
+
+	// Admin unknown is still reachable through SetAdmin.
+	if err := n.SetAdmin(ifc("a", "e0"), model.AdminUnknown); err != nil {
+		t.Fatalf("SetAdmin: %v", err)
+	}
+	got = interfaces(t, drv(t, n, "a"))["e0"]
+	if got.Admin != model.AdminUnknown || got.Oper != model.OperDown {
+		t.Errorf("after SetAdmin(unknown) = %+v, want admin unknown, oper down", got)
 	}
 }
 

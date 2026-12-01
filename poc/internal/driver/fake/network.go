@@ -24,7 +24,9 @@ import (
 	"github.com/dtalayco/allium/poc/internal/model"
 )
 
-// InterfaceConfig is the configured state of a fake Interface.
+// InterfaceConfig is the configured state of a fake Interface. A
+// zero Admin means admin up, as in a fixture; use SetAdmin to set
+// another admin state, including model.AdminUnknown.
 type InterfaceConfig struct {
 	Admin    model.AdminState
 	SpeedBps uint64
@@ -101,6 +103,9 @@ func (n *Network) AddInterface(i model.InterfaceID, cfg InterfaceConfig) error {
 	}
 	if _, ok := ifs[i.Name]; ok {
 		return fmt.Errorf("adding interface %s: already exists", i)
+	}
+	if cfg.Admin == model.AdminUnknown {
+		cfg.Admin = model.AdminUp
 	}
 	ifs[i.Name] = &iface{cfg: cfg}
 	return n.cabling.AddInterface(i)
@@ -229,12 +234,17 @@ func (n *Network) AddCounters(i model.InterfaceID, delta model.Counters) error {
 }
 
 // SetNeighbor makes Interface i report nb over LLDP, whatever the
-// cabling and oper state. nb.LocalInterface is set to i's name.
+// cabling and oper state. nb.LocalInterface is set to i's name. The
+// remote end must be a valid InterfaceID, so that a mistake in a test
+// fails loudly, but it need not exist in the Network.
 func (n *Network) SetNeighbor(i model.InterfaceID, nb driver.Neighbor) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if _, err := n.lookup(i); err != nil {
 		return fmt.Errorf("setting neighbor: %w", err)
+	}
+	if err := nb.Remote().Validate(); err != nil {
+		return fmt.Errorf("setting neighbor of %s: %w", i, err)
 	}
 	nb.LocalInterface = i.Name
 	n.overrides[i] = neighborOverride{report: &nb}

@@ -84,12 +84,13 @@ func Load(r io.Reader) (*Network, error) {
 		}
 		for _, fi := range d.Interfaces {
 			cfg := InterfaceConfig{
-				Admin:    model.AdminUp,
 				SpeedBps: f.Defaults.SpeedBps,
 				MTU:      f.Defaults.MTU,
 			}
 			switch fi.Admin {
-			case "", "up":
+			case "": // AddInterface defaults to admin up.
+			case "up":
+				cfg.Admin = model.AdminUp
 			case "down":
 				cfg.Admin = model.AdminDown
 			default:
