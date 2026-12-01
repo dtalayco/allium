@@ -325,6 +325,7 @@ the requirements for the packet's Flow. Thus, we view each Device as
 applying a partial map from packet to the Treatment of the packet and
 ask if the patching of these partial functions (across multiple
 Devices) produces the desired Treatment of Flows across the network.
+This idea is developed in [model/composition.md](model/composition.md).
 
 ### Intent and Administration
 

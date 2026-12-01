@@ -62,8 +62,10 @@ branch.
   of subsystem designs.
 
 **Next actions**
-1. Write the composition structure semi-formally, with Treatment
-   left opaque (Phase 1).
+1. Review the draft of `model/composition.md` (Phase 1). Its key
+   claims are that many end-to-end properties decompose into local
+   checks plus link contracts, and that Treatment grows from the
+   projections that checks need.
 2. Write the prior-art section (Phase 1).
 3. Make the first decisions: P-01, P-03, P-04, P-05, P-21, then P-23.
 4. Draft personas and use cases for `requirements.md` (Phase 2).
@@ -190,6 +192,7 @@ doc/
   requirements.md          Numbered requirements, use cases, non-goals
   model/
     overview.md            The Allium abstraction/information model
+    composition.md         Device functions, traces, what is checkable where
     flows-and-treatment.md Flow identity, treatment, SLOs, composition
     scope-and-rules.md     Scope semantics, rule hierarchy, conflicts
     lifecycles.md          Device, network, rule lifecycles (state machines)
@@ -248,9 +251,10 @@ Goal: a shared vocabulary that every later document can rely on.
 - [x] Add a Thesis section to `background.md`.
 - [x] Add Emergent Behavior to `background.md`: examples, and the
       anticipate / detect / respond framing.
-- [ ] Turn the partial-map paragraph at the end of "Flows and
-      Treatment" in `background.md` into a short, semi-formal statement
-      of the composition *structure*, with Treatment left opaque:
+- [ ] *(Draft in `model/composition.md`.)* Turn the partial-map
+      paragraph at the end of "Flows and Treatment" in `background.md`
+      into a short, semi-formal statement of the composition
+      *structure*, with Treatment left opaque:
       - device function: `T_d : (pkt, meta, state_d) → (treatment, pkt', egress)`,
         where `treatment` is an uninterpreted value for now
       - path composition: how per-device functions chain along a path
