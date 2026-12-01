@@ -80,7 +80,8 @@ about a Device (see "Consequences" below).
 
 ## Links and the Network
 
-A Link connects an Interface on one Device to an Interface on another.
+A Link connects two Interfaces, normally on different Devices. Loopbacks
+are allowed.
 To start, we assume **every Link is bidirectional**. Each end can send
 and receive, so the same Interface serves as egress for packets
 leaving the Device and ingress for packets arriving. The Link is then
