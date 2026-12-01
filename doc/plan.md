@@ -14,7 +14,7 @@ below lists the proposals it has to resolve before it can finish.
 
 ## Status and Next Steps
 
-*Last updated: 2026-11-18. Update this section before switching
+*Last updated: 2026-11-30. Update this section before switching
 machines or ending a work session, so the working context travels with
 the repo.*
 
@@ -24,10 +24,30 @@ branch.
 
 **Done recently**
 - `background.md`:
-  - Rewritten around the Thesis: correct behavior depends on
-    consistency of state across devices.
-  - Two rounds of review applied.
-  - The partial-map paragraph restored.
+  - Thesis restated: correct behavior depends on the combined
+    operation of many devices. Allium's job is first to establish and
+    verify consistency of state, then to anticipate Emergent Behavior
+    where possible and detect and respond to it where not.
+  - New section "Emergent Behavior in Networks", with examples grouped
+    by mechanism and the anticipate / detect / respond framing.
+  - TODO added on Drivers and Capabilities: the capability model must
+    not weigh down the initial design. The "Capability schema is
+    critical" statement was removed.
+  - Marking paragraph: bespoke protocols (P4, SmartNICs) and the
+    Wireshark dissector model as a reference for protocol
+    extensibility.
+- `testing.md`: skeleton test strategy added.
+- `proposals.md`:
+  - P-22 lowered to Medium, with the leaning "minimal and grown from
+    need" (no negotiation, registry or versioning in v1).
+  - P-07 notes that it depends on the Driver model.
+  - P-25 links load balancing to Emergent Behavior (ECMP
+    polarization).
+  - New P-26 (protocol and header extensibility, using the Wireshark
+    dissector model as a reference).
+- `plan.md`: decided not to formalize Treatment yet. The Phase 1
+  formalization is narrowed to the composition structure with
+  Treatment left opaque. Capabilities are de-emphasized.
 - `architecture.md`: started, with the Driver/Module split, example
   modules and "The naming of cats".
 - `proposals.md`: P-21–P-25 added. P-02, P-13 and P-20 revised.
@@ -42,10 +62,10 @@ branch.
   of subsystem designs.
 
 **Next actions**
-1. Formalize the partial-map composition model (Phase 1).
+1. Write the composition structure semi-formally, with Treatment
+   left opaque (Phase 1).
 2. Write the prior-art section (Phase 1).
-3. Make the first decisions: P-01, P-03, P-04, P-05, P-21, then P-22
-   and P-23.
+3. Make the first decisions: P-01, P-03, P-04, P-05, P-21, then P-23.
 4. Draft personas and use cases for `requirements.md` (Phase 2).
 5. Phase 0 housekeeping: README, CONTRIBUTING, `doc/adr/` template.
 
@@ -67,32 +87,41 @@ we're continuing the design work."
 
 ### Core ideas already present (to preserve and develop)
 
-0. **Consistency of distributed state (the Thesis).** Each device acts
+1. **Consistency of distributed state (the Thesis).** Each device acts
    only on local information, but correct network behavior depends on
    the state being consistent across devices. That covers forwarding,
    mapping packets to flows, interpreting marks, and what a treatment
-   means on each device. Allium's job is to establish and verify that
-   consistency. The ideas below follow from this one.
-1. **Abstraction first, SONiC first.** SONiC is the first target, but
+   means on each device. Allium's first job is to establish and verify
+   that consistency.
+2. **Emergent Behavior.** Consistency is necessary but not
+   sufficient. Locally correct, mutually consistent devices can still
+   produce bad system-level behavior: PFC deadlock, ECMP polarization,
+   incast, congestion-control oscillation, gray failure. Anticipating
+   it where possible, and detecting and responding to it where not,
+   is the deeper motivation for Allium. See `background.md`, "Emergent
+   Behavior in Networks".
+3. **Abstraction first, SONiC first.** SONiC is the first target, but
    the model must not depend on any one protocol or implementation.
    New devices are added through a driver-like model.
-2. **The edge is part of the network.** Hosts, NICs and POPs are
+4. **The edge is part of the network.** Hosts, NICs and POPs are
    first-class objects. The goal is end-to-end treatment, which goes
    beyond configuring switches one at a time.
-3. **Flows and treatments, not just config.** Users state the
+5. **Flows and treatments, not just config.** Users state the
    requirements a flow has (latency, jitter, loss). Allium maps them
    to per-device treatments. It then measures whether the combined
    result meets the requirements.
-4. **Composition of partial maps.** Each device applies a partial
+6. **Composition of partial maps.** Each device applies a partial
    function from (packet, metadata, local state) to a treatment. The
    network-level question is whether chaining these partial functions
    together produces the intended per-flow treatment. This framing
-   could become Allium's main intellectual contribution. It should be
-   formalized early.
-5. **Hierarchical scope.** Rules, administration and delegation are all
+   could become Allium's main intellectual contribution. Its structure
+   should be stated early. The content of a Treatment should not be
+   formalized until the driver model matures (see Phase 1 and
+   Phase 3).
+7. **Hierarchical scope.** Rules, administration and delegation are all
    hierarchical. A single definition of "scope" has to serve all
    three.
-6. **Transparency.** Users should be able to see whether the network
+8. **Transparency.** Users should be able to see whether the network
    is meeting its commitments. When it is not, Allium should root-cause
    the failure.
 
@@ -106,6 +135,11 @@ we're continuing the design work."
     see P-25).
   - Management network and bootstrap (deferred to a separate document;
     see P-24).
+  - TODO on Drivers and Capabilities: the capability model can turn
+    into a black hole of administrivia, and it must not weigh down
+    the initial design (see P-22).
+  - "Treatment" is defined only informally, as what a Device does to
+    a packet. That is deliberate for now (see Phase 1).
 - **architecture.md**
   - The key open item is how Drivers and Modules connect (see P-23).
   - The circuit switching module implies more circuit-switching scope
@@ -159,7 +193,7 @@ doc/
     flows-and-treatment.md Flow identity, treatment, SLOs, composition
     scope-and-rules.md     Scope semantics, rule hierarchy, conflicts
     lifecycles.md          Device, network, rule lifecycles (state machines)
-    capabilities.md        Capability schema (what Drivers declare)
+    capabilities.md        Capability schema, only if it outgrows overview.md
   architecture.md          Architecture overview (Drivers, Modules, data flow)
   design.md                Index of subsystem designs
   design/
@@ -212,13 +246,26 @@ Goal: a shared vocabulary that every later document can rely on.
 - [x] Add the missing terms. Distinguish *intended*, *discovered* and
       *operational* state.
 - [x] Add a Thesis section to `background.md`.
+- [x] Add Emergent Behavior to `background.md`: examples, and the
+      anticipate / detect / respond framing.
 - [ ] Turn the partial-map paragraph at the end of "Flows and
       Treatment" in `background.md` into a short, semi-formal statement
-      of the composition model:
-      - device treatment function: `T_d : (pkt, meta, state_d) → (treatment, pkt', egress)`
-      - path composition and the conditions under which it satisfies a
-        flow requirement
+      of the composition *structure*, with Treatment left opaque:
+      - device function: `T_d : (pkt, meta, state_d) → (treatment, pkt', egress)`,
+        where `treatment` is an uninterpreted value for now
+      - path composition: how per-device functions chain along a path
       - what can and cannot be verified with local information only
+      - 2–3 example properties and how each could be checked against
+        the composed model: no buffer-dependency cycle (PFC deadlock),
+        no correlated hashing across tiers (ECMP polarization), and
+        lossless class preserved end to end
+
+      **Not in Phase 1:** a formal definition of what a Treatment
+      contains. That depends on a fuller model of what devices can do,
+      which is tied to the still-open Driver and Capability model. It
+      is deferred to Phase 3 (P-07) and will be shaped by the
+      compilation and composition spikes in Phase 6. Until then,
+      Treatment means "what a Device does to a packet."
 - [ ] Write a "prior art" section and say how Allium differs from each
       project. Candidates: ONOS, OpenDaylight, Faucet, Tungsten Fabric,
       SONiC-based fabric managers, Kubernetes network operators,
@@ -274,22 +321,27 @@ project, and the API, UI and driver contract all follow from it.
 - [ ] `model/flows-and-treatment.md`: how flows are identified and
       classified, what treatment attributes exist, the default
       best-effort treatment, how SLOs are expressed, and how
-      end-to-end SLOs decompose into per-hop treatments.
+      end-to-end SLOs decompose into per-hop treatments. Treatment
+      attributes should come from concrete cases (the example
+      properties from Phase 1, the Phase 6 spikes and the SONiC
+      driver), not from a general taxonomy written up front.
 - [ ] `model/lifecycles.md`: state machines for devices
       (unknown → discovered → admitted → configured → operational →
       draining → retired), virtual networks and rules.
 - [ ] A worked example that runs one use case through the whole model:
       intent → rules → per-device treatment → measurement.
-- [ ] `model/capabilities.md`: the **Capability schema**, i.e. how a
-      Driver declares which abstractions and treatments a Device
-      supports, and how Allium handles partial support. background.md
-      calls this schema critical to Allium's success, so give it its
-      own document and review.
+- [ ] Capabilities, kept minimal: how a Driver says which
+      abstractions and treatments a Device supports, and how Allium
+      handles partial support. Start with the smallest schema the
+      SONiC driver needs and grow it from real driver requirements.
+      No capability negotiation in v1. Cover this in
+      `model/overview.md` and only split it into its own document if
+      it grows.
 
 Decisions: P-04 (intent expression), P-05 (scope and rule semantics),
 P-06 (flow identification), P-07 (treatment specification), P-08
 (reconciliation authority), P-22 (Capability schema), P-25 (path
-selection as Treatment).
+selection as Treatment), P-26 (protocol and header extensibility).
 
 ### Phase 4 — Architecture
 
@@ -395,11 +447,13 @@ Start only after the Phase 4 gate. Suggested MVP slice:
 2. Decide the high-leverage proposals first: **P-01** (scope), **P-03**
    (edge participation), **P-04** (intent expression), **P-05**
    (scope semantics) and **P-21** (role relative to routing
-   protocols). Most other work depends on them. **P-22** (Capability
-   schema) and **P-23** (Driver/Module integration) come next.
-3. Do Phase 0 and finish Phase 1: formalize the partial-map model and
-   write the prior-art section. Both are cheap and unblock everything
-   else.
+   protocols). Most other work depends on them. **P-23**
+   (Driver/Module integration) comes next. **P-22** (Capability
+   schema) is deliberately kept minimal and can wait for the driver
+   work.
+3. Do Phase 0 and finish Phase 1: state the composition structure
+   (with Treatment opaque) and write the prior-art section. Both are
+   cheap and unblock everything else.
 4. Draft personas and use cases (Phase 2). They are the best tool for
    settling the scope proposals.
 5. Start the SONiC southbound spike early. It is the main external

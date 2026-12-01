@@ -11,17 +11,102 @@ Defined terms are capitalized when used in their defined sense (e.g.
 ## Thesis
 
 Allium is driven by the following observation. Although each device
-processes packets with only local information, correct network
-behavior requires consistency of state across devices. This includes
+processes packets with only local information, network behavior
+depends on the composition of operations across multiple
+devices. First, this requires consistency of state across devices:
 
 * Packet forwarding decisions (output port selection)
 * Mapping packets to flows (including, for example, virtual network association)
 * Interpreting in-stream packet marking (ECN or DSCP for example)
-* Treatment semantics (e.g. what a given queue or priority means on
-  each device)
+* Treatment semantics (e.g. what a given queue or priority means on each device)
 
-It is the job of the Allium controller to establish and verify this
-consistency.
+So far, this sounds like a state synchronization problem, and that is
+certainly an important part of the challenge. However, even when basic
+mappings and tables are consistent, the system may be subject to
+**Emergent Behavior**: effects that arise from the interaction of
+independent parts of the system. We identify examples of this in the
+next section.
+
+The job of the Allium controller is first to establish and verify the
+state consistency of network devices. Second, when possible it should
+anticipate Emergent Behavior. When not possible, it should detect and
+respond to its effects. The developers of Allium believe this can be
+done by identifying the best minimal set of abstractions to model the
+network, together with a way to extend that model, so that
+device-specific features, new protocols and new telemetry can be
+supported without changing the core abstractions.
+
+## Emergent Behavior in Networks
+
+Emergent Behavior is often triggered by traffic patterns, timing or
+failures rather than by configuration alone, and it can appear suddenly
+in a network that has been running correctly.
+
+Some examples, grouped by mechanism:
+
+* **Resource dependency cycles.**
+  * *PFC deadlock.* Priority Flow Control pauses an upstream port when
+    a buffer fills. If the buffer dependencies across several switches
+    form a cycle (for example, through a transient routing loop or
+    flows that bounce between tiers), every switch in the cycle can be
+    waiting on another, and traffic stops permanently. No single
+    switch is misconfigured.
+  * *Congestion spreading and PFC storms.* Pause frames propagate
+    upstream hop by hop. One slow receiver or a malfunctioning NIC
+    that pauses continuously can stall flows that never traverse the
+    congested port ("victim flows"), sometimes across a whole fabric.
+* **Correlation.**
+  * *ECMP polarization.* If switches at successive tiers use the same
+    hash function and inputs, the subset of flows sent to a given
+    next hop at one tier all hash to the same choice at the next.
+    Some links saturate while others sit idle.
+  * *Incast.* Many senders respond to one receiver at the same moment
+    (common in storage and in AI collective operations), overflowing
+    the last-hop buffer even though average utilization is low.
+  * *Synchronized bursts in AI training.* Collective operations
+    (all-reduce, all-to-all) across thousands of GPUs start in lock
+    step, so the network sees a fabric-wide burst followed by
+    silence. A single slow link delays the whole job, because every
+    participant waits for the slowest one.
+  * *Global synchronization.* Tail drop at a shared queue causes many
+    TCP flows to back off and ramp up together, producing oscillating
+    utilization.
+* **Feedback dynamics.**
+  * *Congestion control interactions.* End-to-end control loops
+    (DCQCN, TCP variants) interact with switch marking thresholds
+    (ECN) and with each other. Mismatched parameters, or a mix of
+    algorithms, can lead to oscillation or persistent unfairness
+    between flows.
+  * *Routing oscillation and wedgies.* Interacting routing policies
+    can fail to converge, or converge to different stable states
+    depending on the order of events (BGP "wedgies", RFC 4264).
+  * *Transient loops and black holes during convergence.* Devices
+    update forwarding state at different times after a change, so the
+    network passes through states that are not consistent even
+    though the start and end states are.
+* **Failure amplification.**
+  * *Gray failure.* A component degrades partially (for example, an
+    optic with a rising error rate, or a link dropping a small
+    fraction of packets) in a way that local health checks do not
+    flag but that applications feel.
+  * *Metastable failure.* A transient overload triggers retries or
+    rerouting that sustain the overload after the original trigger is
+    gone.
+
+These examples suggest three levels at which Allium can act:
+
+1. **Anticipate.** Some Emergent Behavior can be predicted from the
+   composed state alone. A cycle in the buffer dependency graph
+   signals possible PFC deadlock. Identical hash configuration across
+   tiers signals possible polarization. This is where the partial-map
+   composition model (see Flows and Treatment) pays off.
+2. **Detect.** Behavior that depends on traffic and timing can only
+   be observed. Detecting it requires Telemetry with enough
+   resolution and correlation across devices to see a network-level
+   pattern rather than a set of unrelated local symptoms.
+3. **Respond.** Once detected, the response may be an alert with a
+   root cause, or an automated mitigation (for example, isolating a
+   port that is generating a PFC storm).
 
 ## Concepts
 
@@ -50,14 +135,15 @@ state, oper state, packet and byte counters) and a variable number of
 type-specific attributes (e.g., a link aggregate has a list of
 physical ports belonging to the aggregate).
 
+**Links** connect two interfaces, usually on different devices, normally
+with bidirectional packet flow.
+
 We identify three rough classes of devices: switches, hosts and
 appliances. There is gray area here, but roughly:
 
 * Hosts run processes that produce and consume packets.
-* Switches form the substrate of the network connecting hosts through
-multiple interfaces.
-* Appliances are switches with specialized processes that may manipulate
-packets.
+* Switches form the substrate of the network connecting hosts through multiple interfaces.
+* Appliances are switches with specialized processes that may manipulate packets.
 
 All devices have one or more physical interfaces which are connected
 to other devices and through which packets are exchanged.
@@ -82,6 +168,16 @@ well as inspect for state and metrics).
 If needed, we'll refer to a Device which only supports inspection
 (not control or configuration) as **RO** (read-only).
 
+>**TODO**: Be more careful with the terms **driver** and **capability**.
+>
+>The idea of "driver" is good, but the "capability" model can lead to
+>a black hole of administrivia. We need a way to get things to work
+>with as little overhead as necessary. Some extensibility will require
+>capability negotiation, but the overhead of defining and supporting
+>it may drown the initial effort. Adding the terms
+>for now, but let's be careful how it gets treated in the initial
+>design.
+
 To emphasize the fact that Allium is built around a driver model for
 device support, a **Driver** is the Allium component that maps between
 Allium's abstractions and a specific Device's control interface.
@@ -90,13 +186,6 @@ A **Capability** is a feature or abstraction that a Driver declares a
 Device supports, such as a treatment type or a telemetry
 counter. Allium uses Capabilities to decide what it can ask of a
 Device.
-
-We note up front that the schema that defines Capabilities is critical
-and likely to determine the success and effectiveness of Allium in the
-real world.
-
-**Links** connect two interfaces, usually on different devices, normally
-with bidirectional packet flow.
 
 ### Networks
 
@@ -185,25 +274,30 @@ include latency, jitter and drop rate.
 
 **Flow Class**: Often it's easier to identify all the Flows with the
 same Flow Requirements together. These form a Flow Class. Devices
-usually cannot tell individual Flows apart, so in practice they act on
+may not be able to tell individual Flows apart, so in practice they act on
 Flow Classes; this also reduces the amount of state each device must
 hold.
 
-It should already be clear that there is a tradeoff between
-doing independent processing of a packet at each switch versus allowing
-some result of the processing of the packet to be conveyed between switches
+It should already be clear that there is a tradeoff between doing
+independent processing of a packet at each switch versus allowing some
+result of the processing of the packet to be conveyed between switches
 along with the packet. There are common ways to **Mark** packets via
 protocols that anticipate this need and define fields in their headers
-to carry this information. Examples include DSCP and PCP.
+to carry this information. Examples include DSCP and PCP. The ability
+to deploy bespoke protocols already exists, for example on
+P4-programmable switches and SmartNICs, and Allium should make it easy
+to expose those. The model used by Wireshark for protocol
+extensibility is worth keeping in mind.
 
-This approach comes with efficiency gains (one processing step is done
-early and later ones may be done more easily by only inspecting the
-Mark) and has security implications: How do we establish the
-boundaries of trust across which these values are respected?  Finally,
-the approach does not alleviate the need to ensure consistency in
-state across devices as the interpretation of a Marking on a packet by
-a later device needs to be done with the same semantic the original
-Device Marked the packet.
+This approach (of marking or allowing "ingress" processing to be
+communicated across some part of the network) comes with efficiency
+gains: one processing step is done early and later ones may be done
+based on data carried in the packet. It also has security
+implications: How do we establish the boundaries of trust across which
+these values are respected? Finally, the approach does not alleviate
+the need to ensure consistency in state across devices as the
+interpretation of a Marking on a packet by a later device needs to be
+done with the same semantics the original Device used when Marking it.
 
 **SLO** (Service Level Objective): A measurable target for a Flow
 Requirement, e.g. "99th percentile latency below 10µs" or "zero

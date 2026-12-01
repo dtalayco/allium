@@ -38,10 +38,11 @@ and the entry here is reduced to a link (see [plan.md](plan.md)).
 | P-19 | Governance and contribution model | Community | Low | Open |
 | P-20 | Glossary conventions | Docs | Low | Leaning (applied) |
 | P-21 | Allium's role relative to routing protocols | Architecture, drivers | High | Open |
-| P-22 | Capability schema | Model, drivers | High | Open |
+| P-22 | Capability schema | Model, drivers | Medium | Leaning |
 | P-23 | Driver / Module integration | Architecture | High | Open |
 | P-24 | Management network and bootstrap | Admission, deployment | Medium | Open |
 | P-25 | Path selection as part of Treatment | Model, compiler | Medium | Open |
+| P-26 | Protocol and header extensibility | Model, drivers, flow identification | Medium | Open |
 
 ---
 
@@ -268,6 +269,15 @@ outcomes through telemetry, which supports the transparency goal.
 Admission control and resource accounting (the "resource allocations"
 section of design.md) can be added later on top of the classes.
 
+**Dependency.** What a Treatment contains depends on a fuller model of
+what devices can do, which is tied to the Driver model (P-22, P-23).
+Treatment is deliberately left informal ("what a Device does to a
+packet") until then. The Phase 1 composition model treats it as an
+opaque value (see plan.md). The vetted class-to-mechanism mappings
+should come from concrete cases: the SONiC driver and the Phase 6
+compilation and composition spikes. They should not come from a
+general taxonomy written up front.
+
 ### P-08: Intended vs. discovered state authority
 
 **Context.** design.md lists "Reconciling Discovered and Intended
@@ -290,11 +300,16 @@ discovery" workflow handles brownfield onboarding.
 
 ### P-22: Capability schema
 
-**Context.** background.md says the schema that defines Capabilities
-is "critical and likely to determine the success and effectiveness of
-Allium in the real world". It also says Devices are strongly typed,
-with no strict type hierarchy, and that Interfaces have a small fixed
-set of attributes plus type-specific ones.
+**Context.** background.md says Devices are strongly typed, with no
+strict type hierarchy, and that Interfaces have a small fixed set of
+attributes plus type-specific ones. An earlier draft called the
+Capability schema "critical" to Allium's success. That claim has been
+withdrawn in favor of a concern running the other way. A full
+capability model, with negotiation, a registry and versioning, can
+become "a black hole of administrivia" that drowns the initial effort
+(see the TODO in background.md). Some extensibility will eventually
+need capability negotiation. The initial schemas should not carry
+that weight.
 
 **Alternatives.**
 
@@ -317,10 +332,20 @@ set of attributes plus type-specific ones.
    - Pros: matches background.md's "strongly typed, no strict
      hierarchy" and handles DPUs and similar devices well.
    - Cons: needs rules for how traits combine and conflict.
+5. **Minimal and grown from need.** Define only what the first Driver
+   (SONiC) actually needs in order to compile and verify v1 Rules.
+   Add to the schema when a real Driver or use case requires it.
+   - Pros: no up-front governance cost. The schema reflects real
+     requirements.
+   - Cons: risk of an ad hoc schema that needs restructuring later.
 
-**Leaning.** Option 4, with option 2's parameters and versioning for
-each trait. Write a dedicated `model/capabilities.md` early, and check
-it against at least SONiC, a host NIC and a DPU.
+**Leaning.** Option 5 for v1, using option 4's shape (traits, no type
+hierarchy) as the direction to grow toward, so that early additions
+don't need restructuring. No capability negotiation, shared registry
+or per-trait versioning in v1. Cover Capabilities in
+`model/overview.md`, and only give them a separate document if they
+outgrow it. Check the minimal schema on paper against a host NIC and a
+DPU, so that it is not SONiC-shaped by accident.
 
 ### P-25: Path selection as part of Treatment
 
@@ -347,6 +372,49 @@ but require tighter coupling with routing (see P-21).
 **Leaning.** Option 1 for correctness and option 3 as Treatment: the
 path set comes from routing, and the way traffic is spread over it is
 a Treatment attribute. Defer option 4.
+
+**Note.** Load-balancing choices are a source of Emergent Behavior.
+ECMP polarization arises when tiers use correlated hashes (see
+background.md, "Emergent Behavior in Networks"). Treating
+load-balancing policy as a Treatment attribute lets Allium check for
+it across tiers.
+
+### P-26: Protocol and header extensibility
+
+**Context.** background.md notes that the ability to deploy bespoke
+protocols already exists, for example on P4-programmable switches and
+SmartNICs. Allium should make it easy to expose them. Flow
+identification (P-06), Marking (DSCP, PCP and custom fields) and
+Treatment all depend on which header fields Allium understands.
+Wireshark's dissector model is a useful reference. Each protocol is a
+self-contained dissector that registers the fields it defines and the
+lower-layer values (e.g. an EtherType or UDP port) that hand off to it.
+
+**Alternatives.**
+
+1. **Fixed set of protocols.** Ethernet, VLAN, IPv4/6, TCP/UDP,
+   VXLAN, RoCEv2 and similar, built into the model.
+   - Pros: simple, and enough for v1 AI fabrics.
+   - Cons: bespoke protocols need a model change.
+2. **Dissector-style registry.** Protocols are plug-ins that declare
+   their fields and how they chain from lower layers. Flow
+   identification, Marking and Treatment refer to fields by name.
+   - Pros: extensible without changing the core model. Matches how
+     P4 programs define headers and parsers.
+   - Cons: needs a schema for field definitions, and Drivers must
+     report which protocols a Device can parse and act on. This
+     overlaps with P-22.
+3. **Adopt P4 header and parser definitions directly.**
+   - Pros: an existing, precise language.
+   - Cons: ties the model to P4 and doesn't fit fixed-function
+     devices well.
+
+**Tradeoffs.** Option 2 is the most flexible, but it adds a registry,
+which is the kind of administrative overhead P-22 warns against.
+
+**Leaning.** None yet. A possible path: implement option 1, but
+describe the built-in protocols internally in the option 2 form, so
+that opening the registry later is not a redesign.
 
 ---
 
