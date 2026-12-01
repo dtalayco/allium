@@ -18,11 +18,22 @@ below lists the proposals it has to resolve before it can finish.
 machines or ending a work session, so the working context travels with
 the repo.*
 
-**Current phase:** Phase 1 (Concepts and Terminology), mostly done.
-Phase 2 (Requirements) is next. Work is on the `towards_requirements1`
-branch.
+**Current phase:** two tracks run in parallel.
+- *Design:* Phase 1 (Concepts and Terminology) is mostly done. Phase 2
+  (Requirements) is next.
+- *Proof of concept:* outlined in [poc.md](poc.md) (Go, in `poc/`,
+  against mestery/sonic-lab). It is built by an executor agent and a
+  reviewer agent, coordinated through GitHub issues and pull requests,
+  with conventions in `CLAUDE.md`. Work is on the `poc1` branch. The
+  POC absorbs the SONiC southbound and composition-check spikes from
+  Phase 6.
 
 **Done recently**
+- `poc.md`: POC outline, goals (heat map as the sample application),
+  milestones M0–M5 and the agent working method. `CLAUDE.md` added.
+- `model/composition.md`: first draft of the composition model
+  (device functions, bidirectional Links, traces, four classes of
+  checkable properties, three worked examples).
 - `background.md`:
   - Thesis restated: correct behavior depends on the combined
     operation of many devices. Allium's job is first to establish and
@@ -62,6 +73,8 @@ branch.
   of subsystem designs.
 
 **Next actions**
+0. POC: create the M0 and M1 issues, then start the executor and
+   reviewer agents (see poc.md).
 1. Review the draft of `model/composition.md` (Phase 1). Its key
    claims are that many end-to-end properties decompose into local
    checks plus link contracts, and that Treatment grows from the
@@ -71,9 +84,11 @@ branch.
 4. Draft personas and use cases for `requirements.md` (Phase 2).
 5. Phase 0 housekeeping: README, CONTRIBUTING, `doc/adr/` template.
 
-**Resuming with an AI assistant:** start with "Read doc/plan.md
-(especially this section), doc/proposals.md and doc/background.md;
-we're continuing the design work."
+**Resuming with an AI assistant:** for design work, start with "Read
+doc/plan.md (especially this section), doc/proposals.md and
+doc/background.md; we're continuing the design work." For POC work,
+the agent reads `CLAUDE.md` automatically. Point it at doc/poc.md and
+its role.
 
 ## Where the Docs Stand Today
 
