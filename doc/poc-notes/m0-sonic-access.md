@@ -9,12 +9,16 @@
 There are no blockers for the heat map. Everything the POC needs for M1
 and M2 is in Redis on each switch: Interface state, LLDP neighbors
 and port counters. Counters track traffic. Two things are needed
-first, and `poc/lab/lab-up.sh` does both at runtime:
+first, and `poc/lab/switch-init.sh` does both on every switch boot:
 
 1. **Port counter polling is off.** COUNTERS_DB has no port counters
    until `counterpoll port enable` is run on each switch.
 2. **Redis listens on localhost only.** A `socat` forwarder on port
    6380 makes it reachable from the lab network.
+
+Both are assumptions about the switches Allium manages. They are
+listed, with the others the POC makes, in "Assumptions about managed
+switches" below.
 
 Changes worth making in sonic-lab are listed at the end. They are
 for the human to take upstream.
@@ -63,10 +67,9 @@ $ docker run --rm --network allium-lab_default redis:7.4.2-alpine \
 Could not connect to Redis at 172.18.0.8:6379: Connection refused
 ```
 
-**Workaround (in `lab-up.sh`).** Start a forwarder from TCP 6380 to
-the Redis Unix socket. This leaves SONiC's own Redis config untouched.
-The forwarder does not survive a switch restart, so re-run
-`make lab-up`, which is idempotent:
+**Workaround (in `switch-init.sh`, assumption A2).** Forward TCP 6380
+to the Redis Unix socket. This leaves SONiC's own Redis config
+untouched. Tried by hand first:
 
 ```
 $ docker exec -d sonic-leaf1 socat TCP-LISTEN:6380,fork,reuseaddr \
@@ -265,8 +268,85 @@ beyond the time box, so the POC stays on Redis for M1 and M2, as
 poc.md recommends. Note for P-11: gNMI in the lab is a sonic-lab
 feature request, not a configuration change.
 
+## How the POC changes the switches
+
+Everything the POC changes on a switch is in one file,
+`poc/lab/switch-init.sh`. `lab-up.sh` writes a
+`docker-compose.override.yml` into the generated lab directory, and
+Docker Compose reads it automatically. The override does three things
+for each `sonic-<switch>` service:
+
+* mounts the script at `/allium/switch-init.sh`;
+* sets `COUNTER_POLL_MS` and `REDIS_FWD_PORT`;
+* wraps the entrypoint as
+  `rm -f /tmp/sonic-lab-ready; /allium/switch-init.sh & exec "$@"`,
+  followed by sonic-lab's original entrypoint and arguments.
+
+The script waits for sonic-lab's ready marker, then applies the
+changes. Removing the marker first means a marker from an earlier
+boot can't be mistaken for this one. sonic-lab's own files are not
+modified. Because the script runs from the entrypoint, a restarted
+switch re-initializes without `make lab-up`:
+
+```
+$ docker restart sonic-leaf2
+leaf2 re-initialized 27s after restart
+$ docker logs sonic-leaf2 2>&1 | grep allium-init
+allium-init: waiting for /tmp/sonic-lab-ready
+allium-init: enabling port counter polling every 1000 ms
+allium-init: forwarding TCP 6380 to the Redis socket
+(the same three lines again after the restart)
+```
+
+The init script's log lines go to `docker logs sonic-<switch>`.
+
+## Assumptions about managed switches
+
+What Allium may assume about the Devices it manages is an open design
+question. Fewer assumptions are better. The POC may run a custom
+init script on its SONiC switches, and an Allium daemon on switches
+or hosts may be investigated. This table is the POC's running list.
+Add to it whenever POC work relies on, or changes, something on a
+switch.
+
+Kinds:
+
+* **Standard:** stock SONiC behavior or configuration any operator
+  could apply.
+* **Lab only:** instrumentation acceptable in the POC that a
+  production switch would not have.
+* **Agent:** needs Allium software on the Device.
+
+| # | Assumption | Kind | Where | Needed for | Production SONiC |
+|---|---|---|---|---|---|
+| A1 | Port counter polling is enabled (1 s) | Standard | `switch-init.sh` | M2 telemetry | On by default (interval usually 1–10 s). The lab image skips the boot step that enables it. |
+| A2 | Redis (CONFIG_DB, APPL_DB, STATE_DB, COUNTERS_DB) is reachable from the controller | Lab only | `switch-init.sh` (socat forwarder) | M1 Driver | Not exposed. The supported remote paths are gNMI and SSH. |
+| A3 | LLDP runs on front-panel ports | Standard | none (default) | #8 discovery | On by default |
+| A4 | Redis key layout as in the table in section 2 | Standard | the SONiC Driver | M1, M2 | SONiC-internal. It can change between releases (P-11). |
+| A5 | The controller can reach each switch's management IP | Standard | the lab network | everything | Normal, but it depends on the management network (P-24) |
+
+**A2 is the assumption to retire.** It holds only because the POC
+controls the lab. Two options need nothing beyond stock SONiC:
+
+* **SSH** with `sonic-db-cli` / `redis-cli`. sshd is standard on
+  SONiC (installed but not running in this image), and P-11 already
+  names SSH as today's baseline. It costs a process per query or a
+  long-lived session per switch.
+* **gNMI.** This is the P-11 leaning, but not available in
+  `docker-sonic-vs` (section 5).
+
+Running the Driver as an agent on the switch (P-12, option 3) would
+also remove A2, but it adds an Agent-kind assumption instead. This
+is worth deciding on #7 before the SONiC Driver commits to direct
+Redis. The proposal that would own the general question is drafted
+in #17.
+
 ## Other findings
 
+* **Host addressing is lost when a switch restarts.** This is
+  sonic-lab behavior (tgen README: nothing calls `config save`).
+  Re-run `apply-addressing.sh` in the lab directory. `switch-init.sh`
+  does not restore it.
 * **One lab per machine.** tgen uses fixed container names
   (`sonic-leaf1`, `webmesh`, ...) and a fixed host port (8092). A
   stopped container from any other sonic-lab lab blocks bring-up.

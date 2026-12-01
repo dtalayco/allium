@@ -6,11 +6,12 @@
 # of the sonic-lab checkout, so the lab is generated into
 # $SONIC_LAB/$ALLIUM_LAB_NAME (default: allium-lab).
 #
-# After the lab is up, this script applies two runtime workarounds
-# (see doc/poc-notes/m0-sonic-access.md):
-#   * enables port counter polling on every switch, and
-#   * starts a socat forwarder on each switch so Redis is reachable at
-#     <switch mgmt IP>:$REDIS_FWD_PORT from the lab network.
+# Every change the POC makes on a switch is in switch-init.sh, which
+# runs inside each SONiC container on every boot. This script adds it
+# with a compose override file (docker-compose.override.yml in the lab
+# directory), so sonic-lab's own files are not modified. See
+# "Assumptions about managed switches" in
+# doc/poc-notes/m0-sonic-access.md.
 #
 # Environment:
 #   SONIC_LAB         path to the sonic-lab checkout (required)
@@ -50,26 +51,53 @@ if [ -n "$conflicts" ]; then
 	exit 1
 fi
 
+# Run switch-init.sh in every switch container, ahead of the switch's
+# own entrypoint. Docker Compose reads the override file automatically.
+echo "Writing $lab_dir/docker-compose.override.yml"
+(cd "$lab_dir" && docker compose -f docker-compose.yml config --format json) |
+	INIT="$here/switch-init.sh" POLL="$poll_ms" PORT="$fwd_port" python3 -I -c '
+import json, os, sys
+services = {}
+for name, svc in json.load(sys.stdin)["services"].items():
+    if not svc.get("container_name", "").startswith("sonic-"):
+        continue
+    entry = svc["entrypoint"]
+    # Clear a stale ready marker, start switch-init.sh in the
+    # background, then exec the original entrypoint ("$@"). "$$" is
+    # Compose escaping for a literal "$".
+    wrapper = "rm -f /tmp/sonic-lab-ready; /allium/switch-init.sh & exec \"$$@\""
+    services[name] = {
+        "entrypoint": ["/bin/bash", "-c", wrapper, "allium-entry"] + entry,
+        "volumes": [os.environ["INIT"] + ":/allium/switch-init.sh:ro"],
+        "environment": {
+            "COUNTER_POLL_MS": os.environ["POLL"],
+            "REDIS_FWD_PORT": os.environ["PORT"],
+        },
+    }
+json.dump({"services": services}, sys.stdout, indent=2)
+print()
+' >"$lab_dir/docker-compose.override.yml"
+
 echo "Starting lab (this also applies host addressing and waits for switches)"
 (cd "$lab_dir" && ./start.sh)
 
+# switch-init.sh does the work; check that it has.
 for sw in $(lab_switches); do
 	c="sonic-$sw"
-	echo "Waiting for $c to finish booting"
+	echo "Waiting for $c: boot, counter polling and Redis forwarder"
+	ok=
 	for _ in $(seq 1 150); do
-		docker exec "$c" test -f /tmp/sonic-lab-ready 2>/dev/null && break
+		if docker exec "$c" sh -c "test -f /tmp/sonic-lab-ready &&
+			redis-cli -n 4 hget 'FLEX_COUNTER_TABLE|PORT' FLEX_COUNTER_STATUS | grep -qx enable &&
+			ss -ltn | grep -q ':$fwd_port '" 2>/dev/null; then
+			ok=1
+			break
+		fi
 		sleep 2
 	done
-	docker exec "$c" test -f /tmp/sonic-lab-ready || {
-		echo "$c did not become ready" >&2
+	if [ -z "$ok" ]; then
+		echo "$c is not ready; see 'docker logs $c | grep allium-init'" >&2
 		exit 1
-	}
-
-	docker exec "$c" counterpoll port enable >/dev/null
-	docker exec "$c" counterpoll port interval "$poll_ms" >/dev/null
-
-	if ! docker exec "$c" sh -c "ss -ltn | grep -q ':$fwd_port '"; then
-		docker exec -d "$c" socat "TCP-LISTEN:$fwd_port,fork,reuseaddr" UNIX-CONNECT:/var/run/redis/redis.sock
 	fi
 done
 
