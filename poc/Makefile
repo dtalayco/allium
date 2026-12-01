@@ -6,7 +6,7 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test lint fmt clean
+.PHONY: all build test lint fmt clean lab-up lab-down
 
 all: lint test build
 
@@ -29,3 +29,11 @@ fmt:
 
 clean:
 	rm -rf bin/
+
+# Lab targets need SONIC_LAB set to a checkout of mestery/sonic-lab.
+# See lab/lab-up.sh for other settings.
+lab-up:
+	./lab/lab-up.sh
+
+lab-down:
+	./lab/lab-down.sh
