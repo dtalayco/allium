@@ -11,7 +11,7 @@ All code will have unit tests with code coverage metrics.
 
 ## Simulation
 
-We plan to use https://github.com/dtalayco/sonic-lab (or another simulation 
+We plan to use https://github.com/mestery/sonic-lab (or another simulation 
 environment) to deploy various topologies for first level deployment
 validation. This can be used to validate the interaction between the
 controller and individual switch instances. It can also validate much of
