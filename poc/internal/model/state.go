@@ -8,6 +8,12 @@ package model
 //   - Discovered: what Allium has observed, such as Devices and Links
 //     found via LLDP.
 //   - Operational: the current runtime state of each Interface.
+//
+// The layers are pointers so that a layer can be replaced as a whole,
+// for example with a freshly built Discovered Topology (see
+// Topology). Use NewState to get a State with empty layers. In a zero
+// State the layers are nil: reads treat them as empty, and writes
+// return an error rather than panic.
 type State struct {
 	Intended    *Topology
 	Discovered  *Topology

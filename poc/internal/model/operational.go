@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -58,42 +59,67 @@ type InterfaceState struct {
 }
 
 // Operational is the Operational State of a network: the runtime
-// state of each Interface, as last reported. Build it with
-// NewOperational; the zero value is not usable.
+// state of each Interface, as last reported. The zero value is empty
+// and ready to use. Read methods also accept a nil *Operational and
+// treat it as empty.
 type Operational struct {
 	interfaces map[InterfaceID]InterfaceState
 }
 
-// NewOperational returns an empty Operational State.
+// ifs returns o's map, or nil if o is nil, so that read methods treat
+// a nil *Operational as empty.
+func (o *Operational) ifs() map[InterfaceID]InterfaceState {
+	if o == nil {
+		return nil
+	}
+	return o.interfaces
+}
+
+// NewOperational returns an empty Operational State. It is
+// equivalent to new(Operational).
 func NewOperational() *Operational {
-	return &Operational{interfaces: make(map[InterfaceID]InterfaceState)}
+	return &Operational{}
 }
 
 // Set records the state of an Interface, replacing any earlier state.
-func (o *Operational) Set(i InterfaceID, s InterfaceState) {
+// It returns an error if o is nil or i is invalid.
+func (o *Operational) Set(i InterfaceID, s InterfaceState) error {
+	if o == nil {
+		return fmt.Errorf("setting state of %s: nil *Operational", i)
+	}
+	if err := i.Validate(); err != nil {
+		return fmt.Errorf("setting interface state: %w", err)
+	}
+	if o.interfaces == nil {
+		o.interfaces = make(map[InterfaceID]InterfaceState)
+	}
 	o.interfaces[i] = s
+	return nil
 }
 
 // Interface returns the state of an Interface.
 func (o *Operational) Interface(i InterfaceID) (InterfaceState, bool) {
-	s, ok := o.interfaces[i]
+	s, ok := o.ifs()[i]
 	return s, ok
 }
 
 // Delete removes the state of an Interface.
 func (o *Operational) Delete(i InterfaceID) {
+	if o == nil {
+		return
+	}
 	delete(o.interfaces, i)
 }
 
 // Interfaces returns the IDs of all Interfaces with state, sorted.
 func (o *Operational) Interfaces() []InterfaceID {
-	return slices.SortedFunc(maps.Keys(o.interfaces), InterfaceID.Compare)
+	return slices.SortedFunc(maps.Keys(o.ifs()), InterfaceID.Compare)
 }
 
 // LinkOperUp reports whether both ends of l are known to be oper up.
 func (o *Operational) LinkOperUp(l Link) bool {
 	for _, end := range l.Ends() {
-		if s, ok := o.interfaces[end]; !ok || s.Oper != OperUp {
+		if s, ok := o.ifs()[end]; !ok || s.Oper != OperUp {
 			return false
 		}
 	}

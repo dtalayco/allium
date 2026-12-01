@@ -209,3 +209,49 @@ func TestLoopbackLinkOnOneDevice(t *testing.T) {
 		t.Errorf("LinksOf(leaf1) = %v, want one Link", got)
 	}
 }
+
+func TestZeroTopologyIsUsable(t *testing.T) {
+	t.Run("reads", func(t *testing.T) {
+		var topo model.Topology
+		if len(topo.Devices()) != 0 || len(topo.Links()) != 0 {
+			t.Error("zero Topology is not empty")
+		}
+		if topo.HasDevice("a") || topo.HasInterface(ifc("a", "e0")) {
+			t.Error("zero Topology has a Device or Interface")
+		}
+	})
+	t.Run("AddDevice", func(t *testing.T) {
+		var topo model.Topology
+		if err := topo.AddDevice("a"); err != nil {
+			t.Fatalf("AddDevice: %v", err)
+		}
+		if !topo.HasDevice("a") {
+			t.Error("Device a missing")
+		}
+	})
+	t.Run("AddInterface", func(t *testing.T) {
+		var topo model.Topology
+		if err := topo.AddInterface(ifc("a", "e0")); err != nil {
+			t.Fatalf("AddInterface: %v", err)
+		}
+		if !topo.HasInterface(ifc("a", "e0")) {
+			t.Error("Interface a:e0 missing")
+		}
+	})
+	t.Run("AddLink", func(t *testing.T) {
+		var topo model.Topology
+		l := mustLink(t, ifc("a", "e0"), ifc("b", "e0"))
+		if err := topo.AddLink(l); err != nil {
+			t.Fatalf("AddLink: %v", err)
+		}
+		if !topo.HasLink(l) {
+			t.Error("Link missing")
+		}
+	})
+	t.Run("field of a struct", func(t *testing.T) {
+		var holder struct{ Topo model.Topology }
+		if err := holder.Topo.AddLink(mustLink(t, ifc("a", "e0"), ifc("b", "e0"))); err != nil {
+			t.Fatalf("AddLink: %v", err)
+		}
+	})
+}
