@@ -1,0 +1,34 @@
+name: poc
+
+on:
+  pull_request:
+    paths:
+      - "poc/**"
+      - ".github/workflows/poc.yml"
+  push:
+    branches: [main]
+    paths:
+      - "poc/**"
+      - ".github/workflows/poc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: poc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: poc/go.mod
+          cache-dependency-path: poc/go.mod
+      - name: Lint (gofmt, go vet, golangci-lint)
+        run: make lint
+      - name: Test
+        run: make test
+      - name: Build
+        run: make build

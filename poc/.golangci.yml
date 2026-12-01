@@ -1,0 +1,13 @@
+version: "2"
+
+linters:
+  # The "standard" set: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - errorlint
+    - misspell
+    - revive
+
+formatters:
+  enable:
+    - gofmt
