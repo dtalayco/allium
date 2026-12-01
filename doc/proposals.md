@@ -18,7 +18,7 @@ and the entry here is reduced to a link (see [plan.md](plan.md)).
 | ID | Topic | Blocks | Priority | Status |
 |---|---|---|---|---|
 | P-01 | Initial target and scope | Requirements, everything | High | Open |
-| P-02 | Circuit switching / optical in scope? | Glossary, model | Low | Open |
+| P-02 | Circuit switching / optical in scope? | Glossary, model, architecture | Medium | Open |
 | P-03 | Host / edge participation | Model, drivers | High | Open |
 | P-04 | How intent is expressed | Model, API, UI | High | Open |
 | P-05 | Scope and rule hierarchy semantics | Model, compiler, authz | High | Open |
@@ -29,7 +29,7 @@ and the entry here is reduced to a link (see [plan.md](plan.md)).
 | P-10 | State store / platform (incl. Kubernetes) | Architecture | Medium | Open |
 | P-11 | Southbound protocol(s) | Drivers | Medium | Open |
 | P-12 | Driver packaging and isolation | Drivers, ecosystem | Medium | Open |
-| P-13 | Device identity and admission | Admission design | Medium | Open |
+| P-13 | Device identity, naming and admission | Admission design, UI | Medium | Open |
 | P-14 | Config deployment semantics | Compiler, drivers | Medium | Open |
 | P-15 | Telemetry and SLO measurement | Transparency goal | Medium | Open |
 | P-16 | Northbound API style | API, CLI, UI | Medium | Open |
@@ -37,6 +37,12 @@ and the entry here is reduced to a link (see [plan.md](plan.md)).
 | P-18 | Authorization and delegation model | Security, admin | Medium | Open |
 | P-19 | Governance and contribution model | Community | Low | Open |
 | P-20 | Glossary conventions | Docs | Low | Leaning (applied) |
+| P-21 | Allium's role relative to routing protocols | Architecture, drivers | High | Open |
+| P-22 | Capability schema | Model, drivers | Medium | Leaning |
+| P-23 | Driver / Module integration | Architecture | High | Open |
+| P-24 | Management network and bootstrap | Admission, deployment | Medium | Open |
+| P-25 | Path selection as part of Treatment | Model, compiler | Medium | Open |
+| P-26 | Protocol and header extensibility | Model, drivers, flow identification | Medium | Open |
 
 ---
 
@@ -81,7 +87,9 @@ back-end fabric?
 
 **Context.** background.md says circuit switching "should be addressed
 as well". Optical circuit switches are increasingly used in AI
-fabrics.
+fabrics. architecture.md lists a circuit switching module, driven by
+hosts or other schedule-generating devices that control the circuit
+lifecycle. That suggests more than a model-only treatment.
 
 **Alternatives.**
 
@@ -90,8 +98,13 @@ fabrics.
    topology can represent reconfigurable circuits.
 3. **First-class support.**
 
-**Leaning.** Option 2. Keep the topology model general enough that a
-link can be dynamic, and defer all implementation.
+**Leaning.** Option 2 for v1. Keep the topology model general enough
+that a Link can be dynamic, and design the Module interface (P-23) so
+a circuit switching module can be added without changes to the core.
+Revisit if a circuit switching use case is in the v1 set (P-01).
+
+**Questions.** Is the architecture.md circuit switching module a v1
+goal or a validation case for the Module design?
 
 ### P-03: Host / edge participation
 
@@ -256,6 +269,15 @@ outcomes through telemetry, which supports the transparency goal.
 Admission control and resource accounting (the "resource allocations"
 section of design.md) can be added later on top of the classes.
 
+**Dependency.** What a Treatment contains depends on a fuller model of
+what devices can do, which is tied to the Driver model (P-22, P-23).
+Treatment is deliberately left informal ("what a Device does to a
+packet") until then. The Phase 1 composition model treats it as an
+opaque value (see plan.md). The vetted class-to-mechanism mappings
+should come from concrete cases: the SONiC driver and the Phase 6
+compilation and composition spikes. They should not come from a
+general taxonomy written up front.
+
 ### P-08: Intended vs. discovered state authority
 
 **Context.** design.md lists "Reconciling Discovered and Intended
@@ -275,6 +297,124 @@ Topology".
 **Leaning.** Option 3, with three distinct layers kept in the model:
 intended, discovered and operational. A "propose intent from
 discovery" workflow handles brownfield onboarding.
+
+### P-22: Capability schema
+
+**Context.** background.md says Devices are strongly typed, with no
+strict type hierarchy, and that Interfaces have a small fixed set of
+attributes plus type-specific ones. An earlier draft called the
+Capability schema "critical" to Allium's success. That claim has been
+withdrawn in favor of a concern running the other way. A full
+capability model, with negotiation, a registry and versioning, can
+become "a black hole of administrivia" that drowns the initial effort
+(see the TODO in background.md). Some extensibility will eventually
+need capability negotiation. The initial schemas should not carry
+that weight.
+
+**Alternatives.**
+
+1. **Fixed, enumerated capability list** (feature flags).
+   - Pros: simple to implement and check.
+   - Cons: can't express parameters or limits (e.g. "8 queues, 2
+     lossless").
+2. **Typed capability records with parameters**, versioned, from a
+   shared registry (e.g. `treatment.queue{count: 8, lossless_max: 2}`).
+   - Pros: expressive enough for compilation decisions.
+   - Cons: registry governance becomes a project process.
+3. **Reuse an existing model** (e.g. OpenConfig YANG and its
+   deviations/features).
+   - Pros: existing vocabulary and tooling.
+   - Cons: describes configuration, not abstract capability. Tied to
+     specific protocols, against the stated goal.
+4. **Composable traits.** A Device type is a set of traits
+   (`forwards-l3`, `marks-dscp`, `lossless-class`, `streams-queue-stats`),
+   each with parameters. No type hierarchy.
+   - Pros: matches background.md's "strongly typed, no strict
+     hierarchy" and handles DPUs and similar devices well.
+   - Cons: needs rules for how traits combine and conflict.
+5. **Minimal and grown from need.** Define only what the first Driver
+   (SONiC) actually needs in order to compile and verify v1 Rules.
+   Add to the schema when a real Driver or use case requires it.
+   - Pros: no up-front governance cost. The schema reflects real
+     requirements.
+   - Cons: risk of an ad hoc schema that needs restructuring later.
+
+**Leaning.** Option 5 for v1, using option 4's shape (traits, no type
+hierarchy) as the direction to grow toward, so that early additions
+don't need restructuring. No capability negotiation, shared registry
+or per-trait versioning in v1. Cover Capabilities in
+`model/overview.md`, and only give them a separate document if they
+outgrow it. Check the minimal schema on paper against a host NIC and a
+DPU, so that it is not SONiC-shaped by accident.
+
+### P-25: Path selection as part of Treatment
+
+**Context.** background.md leaves path selection "for further study".
+Path choice is primarily about correct delivery, but it affects
+latency and congestion. In AI fabrics, ECMP hash collisions and
+adaptive routing are major factors in job performance.
+
+**Alternatives.**
+
+1. **Out of Treatment.** Paths are determined by routing; Treatment
+   covers only per-hop actions.
+2. **Constraints only.** Rules can constrain paths (e.g. exclude
+   links, require disjointness) but not choose them.
+3. **Load-balancing policy as Treatment.** Rules select the
+   load-balancing method (ECMP hash fields, flowlet, packet spraying,
+   adaptive routing) per Flow Class.
+4. **Explicit path assignment** (traffic engineering) per Flow Class.
+
+**Tradeoffs.** Options 1–2 keep forwarding correctness separate and
+simple. Options 3–4 reach the latency targets AI fabrics care about,
+but require tighter coupling with routing (see P-21).
+
+**Leaning.** Option 1 for correctness and option 3 as Treatment: the
+path set comes from routing, and the way traffic is spread over it is
+a Treatment attribute. Defer option 4.
+
+**Note.** Load-balancing choices are a source of Emergent Behavior.
+ECMP polarization arises when tiers use correlated hashes (see
+background.md, "Emergent Behavior in Networks"). Treating
+load-balancing policy as a Treatment attribute lets Allium check for
+it across tiers.
+
+### P-26: Protocol and header extensibility
+
+**Context.** background.md notes that the ability to deploy bespoke
+protocols already exists, for example on P4-programmable switches and
+SmartNICs. Allium should make it easy to expose them. Flow
+identification (P-06), Marking (DSCP, PCP and custom fields) and
+Treatment all depend on which header fields Allium understands.
+Wireshark's dissector model is a useful reference. Each protocol is a
+self-contained dissector that registers the fields it defines and the
+lower-layer values (e.g. an EtherType or UDP port) that hand off to it.
+
+**Alternatives.**
+
+1. **Fixed set of protocols.** Ethernet, VLAN, IPv4/6, TCP/UDP,
+   VXLAN, RoCEv2 and similar, built into the model.
+   - Pros: simple, and enough for v1 AI fabrics.
+   - Cons: bespoke protocols need a model change.
+2. **Dissector-style registry.** Protocols are plug-ins that declare
+   their fields and how they chain from lower layers. Flow
+   identification, Marking and Treatment refer to fields by name.
+   - Pros: extensible without changing the core model. Matches how
+     P4 programs define headers and parsers.
+   - Cons: needs a schema for field definitions, and Drivers must
+     report which protocols a Device can parse and act on. This
+     overlaps with P-22.
+3. **Adopt P4 header and parser definitions directly.**
+   - Pros: an existing, precise language.
+   - Cons: ties the model to P4 and doesn't fit fixed-function
+     devices well.
+
+**Tradeoffs.** Option 2 is the most flexible, but it adds a registry,
+which is the kind of administrative overhead P-22 warns against.
+
+**Leaning.** None yet. A possible path: implement option 1, but
+describe the built-in protocols internally in the option 2 form, so
+that opening the registry later is not a redesign.
 
 ---
 
@@ -386,6 +526,19 @@ for the same driver contract once it is defined.
 1. Serial number or chassis MAC, from inventory.
 2. Certificate-based identity, ideally IEEE 802.1AR DevID or TPM-backed.
 3. Operator-assigned name bound to one of the above.
+
+**Naming** (architecture.md, "The naming of cats"). The UI and internal
+references need stable, consistent names. A suggested layering:
+
+- an immutable internal ID (UUID), used for all internal references;
+- a hardware identity (serial/MAC, later a certificate);
+- an operator-assigned name, unique within its Scope;
+- a hierarchical path following the Scope tree (P-05), e.g.
+  `fabric1/pod2/leaf3`.
+
+Moves, re-roles and replacements change only the operator name and the
+path, never the internal ID. Replacing failed hardware rebinds the
+hardware identity to the existing Device record.
 
 **Alternatives for admission policy.**
 
@@ -508,6 +661,90 @@ data visibility, or only an administrative convenience?
 hard multi-tenancy (data isolation) to after v1, but keep a tenant
 field in the model from the start.
 
+### P-21: Allium's role relative to distributed routing protocols
+
+**Context.** background.md frames forwarding as a state distribution
+problem, with BGP as the canonical distributed mechanism. It says
+Allium must expose whichever distribution protocols the substrate
+supports. Whether Allium configures those protocols, replaces them,
+or mixes the two is one of the main architectural decisions.
+
+**Alternatives.**
+
+1. **Configure and observe.** Devices run their own routing protocols
+   (e.g. BGP); Allium configures them and verifies the resulting tables
+   are consistent with Intent.
+   - Pros: forwarding keeps working while the controller is down. A
+     well-understood operating model, and the native approach on SONiC.
+   - Cons: Allium controls forwarding only indirectly.
+2. **Program tables directly** (classic SDN). Allium computes and
+   installs forwarding state.
+   - Pros: full control, including flow placement.
+   - Cons: the controller is in the forwarding failure path. Scaling
+     and convergence become Allium's problem.
+3. **Hybrid.** Routing protocols provide base reachability; Allium
+   overlays policy (Treatment, marks, load-balancing, and optionally
+   path constraints).
+4. **Per-network choice.** Each Network (or Virtual Network) declares
+   its distribution mechanism, and Modules implement each one.
+
+**Leaning.** Option 3 as the default, framed through option 4 so other
+mechanisms can be added as Modules. In every case Allium *verifies*
+consistency, which follows directly from the Thesis.
+
+### P-23: Driver / Module integration
+
+**Context.** architecture.md splits Allium into Drivers (connecting to
+devices) and Modules (instantiating network abstractions), and lists
+"glue connecting drivers to modules" as an open consideration.
+
+**Alternatives.**
+
+1. **Direct calls.** Modules call Driver APIs.
+   - Pros: simple.
+   - Cons: every Module must know about device types. Hard to
+     reconcile, retry or audit.
+2. **Shared model / state store.** Modules write Intended State to the
+   model; Drivers report Discovered and Operational State to it; a
+   reconciliation layer turns the difference into Driver operations.
+   - Pros: Modules are device-independent. Matches the
+     Intended/Discovered/Operational split and the Thesis.
+   - Cons: more indirection; requires a well-designed model.
+3. **Message bus / events.** Modules and Drivers publish and subscribe.
+   - Pros: loose coupling, scales out.
+   - Cons: harder to reason about consistency and ordering.
+
+**Leaning.** Option 2, with watch/event streams on the model (as in
+P-10/P-16) so Modules can react to changes without a separate bus.
+Capability data (P-22) is part of the model, so Modules can check
+feasibility before writing Intent.
+
+### P-24: Management network and bootstrap
+
+**Context.** background.md notes that a switch's POPs are usually on a
+management Network, which is "simply another Network instance", and
+defers how Allium uses and bootstraps that network to a separate
+document.
+
+**Alternatives.**
+
+1. **Out-of-band management network, outside Allium.** Allium assumes
+   it exists and reaches Devices over it.
+   - Pros: simplest, and robust to data-plane mistakes.
+   - Cons: Allium can't see or manage it.
+2. **Out-of-band network modeled by Allium.** Modeled and monitored,
+   but changed carefully (or not at all) by Allium.
+3. **In-band management.** Allium reaches Devices over the network it
+   controls.
+   - Pros: no separate network.
+   - Cons: a bad change can cut Allium off from the devices that need
+     to be fixed. Needs a protected management Flow Class and staged
+     rollouts (P-14).
+
+**Leaning.** Option 1 for v1, moving toward option 2. Bootstrap (ZTP,
+initial credentials, first contact) belongs with P-13 in
+`design/management-network.md`.
+
 ---
 
 ## Project
@@ -537,8 +774,10 @@ SONiC is under the Linux Foundation.
 - Spelling and capitalization conventions for defined terms.
 
 **Leaning.** Capitalize defined terms when they are used in their
-defined sense. Rename the second "Device" to "Modeled Device".
+defined sense.
 
-**Update.** `background.md` now follows this leaning. It uses
-"Modeled Device", capitalizes defined terms and keeps routers under
-"Switch". "Intension" in design.md is still open.
+**Update.** `background.md` now capitalizes defined terms. "Device"
+means a device Allium has an operational model for, and lowercase
+"device" means any device. A Device that can only be inspected is
+"RO". Switches, hosts and appliances are intentionally loose classes
+rather than defined terms. "Intension" in design.md is still open.
