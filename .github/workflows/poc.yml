@@ -25,7 +25,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: poc/go.mod
-          cache-dependency-path: poc/go.mod
+          # The Makefile pins the golangci-lint version, so a bump
+          # must change the cache key. Add poc/go.sum once it exists.
+          cache-dependency-path: |
+            poc/go.mod
+            poc/Makefile
       - name: Lint (gofmt, go vet, golangci-lint)
         run: make lint
       - name: Test

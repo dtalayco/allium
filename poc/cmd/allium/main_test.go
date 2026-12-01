@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -47,17 +49,22 @@ func TestRunStopsWhenContextDone(t *testing.T) {
 
 func TestRunBadArgs(t *testing.T) {
 	tests := []struct {
-		name string
-		args []string
+		name          string
+		args          []string
+		wantFlagParse bool // already reported by the FlagSet
 	}{
-		{"unknown flag", []string{"-nope"}},
-		{"extra argument", []string{"extra"}},
+		{"unknown flag", []string{"-nope"}, true},
+		{"extra argument", []string{"extra"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			if err := run(context.Background(), tt.args, &out, &errOut); err == nil {
+			err := run(context.Background(), tt.args, &out, &errOut)
+			if err == nil {
 				t.Fatal("run succeeded, want error")
+			}
+			if got := errors.Is(err, errFlagParse); got != tt.wantFlagParse {
+				t.Errorf("errors.Is(err, errFlagParse) = %v, want %v (err = %v)", got, tt.wantFlagParse, err)
 			}
 		})
 	}
@@ -71,14 +78,14 @@ func TestRunHelp(t *testing.T) {
 	}
 }
 
-// TestBinaryExitsOnInterrupt builds the binary, sends it SIGINT, and
-// checks that it exits with status 0.
-func TestBinaryExitsOnInterrupt(t *testing.T) {
+// TestBinaryExitsOnSignal builds the binary, sends it SIGINT or
+// SIGTERM, and checks that it exits with status 0.
+func TestBinaryExitsOnSignal(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary; skipped in -short mode")
 	}
 	if runtime.GOOS == "windows" {
-		t.Skip("os.Interrupt cannot be sent on Windows")
+		t.Skip("signals cannot be sent this way on Windows")
 	}
 
 	bin := filepath.Join(t.TempDir(), "allium")
@@ -87,34 +94,37 @@ func TestBinaryExitsOnInterrupt(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 
-	cmd := exec.Command(bin)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("stdout pipe: %v", err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			cmd := exec.Command(bin)
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatalf("stdout pipe: %v", err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			t.Cleanup(func() { _ = cmd.Process.Kill() })
 
-	// Wait for the startup line so the signal handler is installed.
-	buf := make([]byte, 256)
-	n, err := stdout.Read(buf)
-	if err != nil || !strings.HasPrefix(string(buf[:n]), "allium ") {
-		t.Fatalf("startup output = %q, err = %v", buf[:n], err)
-	}
+			// Wait for the startup line so the signal handler is installed.
+			line, err := bufio.NewReader(stdout).ReadString('\n')
+			if err != nil || !strings.HasPrefix(line, "allium ") {
+				t.Fatalf("startup output = %q, err = %v", line, err)
+			}
 
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatalf("signal: %v", err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("allium exited with error after SIGINT: %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("allium did not exit within 10s of SIGINT")
+			if err := cmd.Process.Signal(sig); err != nil {
+				t.Fatalf("signal: %v", err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("allium exited with error after %v: %v", sig, err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("allium did not exit within 10s of %v", sig)
+			}
+		})
 	}
 }

@@ -27,10 +27,18 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)
 		}
+		if errors.Is(err, errFlagParse) {
+			// The FlagSet has already printed the error and usage.
+			os.Exit(2)
+		}
 		fmt.Fprintf(os.Stderr, "allium: %v\n", err)
 		os.Exit(2)
 	}
 }
+
+// errFlagParse marks errors the FlagSet has already reported to the
+// user, so main does not print them again.
+var errFlagParse = errors.New("parsing flags")
 
 // run parses args and runs the controller until ctx is done.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -38,7 +46,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print version and exit")
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("parsing flags: %w", err)
+		return fmt.Errorf("%w: %w", errFlagParse, err)
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %v", fs.Args())
