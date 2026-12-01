@@ -1,0 +1,324 @@
+// Package fake provides an in-memory Driver for tests.
+//
+// A Network holds a set of Devices, their Interfaces and the cabling
+// between them. Network.Driver returns a driver.Driver for one Device.
+// Tests change the Network (flap a Link, add traffic, alter LLDP
+// reports, make a Device unreachable) and observe the change through
+// the Driver interface, as the core would.
+//
+// Oper state is derived, not set: an Interface is oper up when it and
+// its peer are admin up, and the Link between them is up. LLDP
+// neighbors are derived too: an oper-up Interface reports its peer.
+// SetNeighbor and HideNeighbor override what one Interface reports,
+// to simulate one-sided or mismatched LLDP data.
+package fake
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/dtalayco/allium/poc/internal/driver"
+	"github.com/dtalayco/allium/poc/internal/model"
+)
+
+// InterfaceConfig is the configured state of a fake Interface.
+type InterfaceConfig struct {
+	Admin    model.AdminState
+	SpeedBps uint64
+	MTU      uint32
+}
+
+type iface struct {
+	cfg      InterfaceConfig
+	counters model.Counters
+}
+
+// neighborOverride replaces what an Interface reports over LLDP. A
+// nil report means the Interface reports no neighbor.
+type neighborOverride struct {
+	report *driver.Neighbor
+}
+
+// Network is an in-memory network of fake Devices. It is safe for
+// concurrent use. The zero value is not usable; use New or Load.
+type Network struct {
+	mu          sync.Mutex
+	clock       func() time.Time
+	devices     map[model.DeviceID]map[string]*iface
+	cabling     model.Topology
+	linkDown    map[model.Link]bool
+	overrides   map[model.InterfaceID]neighborOverride
+	unreachable map[model.DeviceID]bool
+}
+
+// New returns an empty Network whose clock is time.Now.
+func New() *Network {
+	return &Network{
+		clock:       time.Now,
+		devices:     make(map[model.DeviceID]map[string]*iface),
+		linkDown:    make(map[model.Link]bool),
+		overrides:   make(map[model.InterfaceID]neighborOverride),
+		unreachable: make(map[model.DeviceID]bool),
+	}
+}
+
+// SetClock sets the function used to timestamp counter samples.
+func (n *Network) SetClock(clock func() time.Time) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.clock = clock
+}
+
+// AddDevice adds a Device with no Interfaces. It is an error if the
+// Device already exists.
+func (n *Network) AddDevice(id model.DeviceID) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if id == "" {
+		return fmt.Errorf("adding device: empty ID")
+	}
+	if _, ok := n.devices[id]; ok {
+		return fmt.Errorf("adding device %s: already exists", id)
+	}
+	n.devices[id] = make(map[string]*iface)
+	return n.cabling.AddDevice(id)
+}
+
+// AddInterface adds an Interface to an existing Device. It is an
+// error if the Interface already exists.
+func (n *Network) AddInterface(i model.InterfaceID, cfg InterfaceConfig) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := i.Validate(); err != nil {
+		return fmt.Errorf("adding interface: %w", err)
+	}
+	ifs, ok := n.devices[i.Device]
+	if !ok {
+		return fmt.Errorf("adding interface %s: no such device", i)
+	}
+	if _, ok := ifs[i.Name]; ok {
+		return fmt.Errorf("adding interface %s: already exists", i)
+	}
+	ifs[i.Name] = &iface{cfg: cfg}
+	return n.cabling.AddInterface(i)
+}
+
+// AddLink cables two existing Interfaces together. The Link starts
+// up. It is an error if either end is already cabled.
+func (n *Network) AddLink(l model.Link) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, end := range l.Ends() {
+		if _, err := n.lookup(end); err != nil {
+			return fmt.Errorf("adding link %s: %w", l, err)
+		}
+		if have, ok := n.cabling.LinkAt(end); ok {
+			return fmt.Errorf("adding link %s: %s is already in link %s", l, end, have)
+		}
+	}
+	if err := n.cabling.AddLink(l); err != nil {
+		return fmt.Errorf("adding link: %w", err)
+	}
+	return nil
+}
+
+// Devices returns the IDs of all Devices, sorted.
+func (n *Network) Devices() []model.DeviceID {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Sorted(maps.Keys(n.devices))
+}
+
+// Cabling returns a copy of the Network's physical topology: every
+// Device, Interface and Link, whether up or down. Tests can use it
+// as the expected Discovered State.
+func (n *Network) Cabling() *model.Topology {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	t := model.NewTopology()
+	for _, id := range n.cabling.Devices() {
+		// These adds cannot fail: the IDs come from a valid Topology.
+		_ = t.AddDevice(id)
+		d, _ := n.cabling.Device(id)
+		for _, name := range d.Interfaces {
+			_ = t.AddInterface(model.InterfaceID{Device: id, Name: name})
+		}
+	}
+	for _, l := range n.cabling.Links() {
+		_ = t.AddLink(l)
+	}
+	return t
+}
+
+// SetAdmin sets an Interface's admin state.
+func (n *Network) SetAdmin(i model.InterfaceID, s model.AdminState) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f, err := n.lookup(i)
+	if err != nil {
+		return fmt.Errorf("setting admin state: %w", err)
+	}
+	f.cfg.Admin = s
+	return nil
+}
+
+// SetLinkUp brings a cabled Link up or down, as a cable pull or a
+// webmesh link flap would.
+func (n *Network) SetLinkUp(l model.Link, up bool) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.cabling.HasLink(l) {
+		return fmt.Errorf("setting link %s: not cabled", l)
+	}
+	if up {
+		delete(n.linkDown, l)
+	} else {
+		n.linkDown[l] = true
+	}
+	return nil
+}
+
+// AddTraffic sends octets and packets out of Interface from: it adds
+// them to from's out counters and to its peer's in counters. It is an
+// error if from is not oper up.
+func (n *Network) AddTraffic(from model.InterfaceID, octets, packets uint64) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	src, err := n.lookup(from)
+	if err != nil {
+		return fmt.Errorf("adding traffic: %w", err)
+	}
+	if n.oper(from) != model.OperUp {
+		return fmt.Errorf("adding traffic on %s: interface is not oper up", from)
+	}
+	peer, _ := n.cabling.Peer(from) // oper up implies a peer
+	dst, err := n.lookup(peer)
+	if err != nil {
+		return fmt.Errorf("adding traffic: %w", err)
+	}
+	src.counters.OutOctets += octets
+	src.counters.OutPackets += packets
+	dst.counters.InOctets += octets
+	dst.counters.InPackets += packets
+	return nil
+}
+
+// AddCounters adds delta to an Interface's counters, field by field.
+// delta.Time is ignored. Use it for counters AddTraffic does not
+// cover, such as errors and discards.
+func (n *Network) AddCounters(i model.InterfaceID, delta model.Counters) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f, err := n.lookup(i)
+	if err != nil {
+		return fmt.Errorf("adding counters: %w", err)
+	}
+	c := &f.counters
+	c.InOctets += delta.InOctets
+	c.OutOctets += delta.OutOctets
+	c.InPackets += delta.InPackets
+	c.OutPackets += delta.OutPackets
+	c.InErrors += delta.InErrors
+	c.OutErrors += delta.OutErrors
+	c.InDiscards += delta.InDiscards
+	c.OutDiscards += delta.OutDiscards
+	return nil
+}
+
+// SetNeighbor makes Interface i report nb over LLDP, whatever the
+// cabling and oper state. nb.LocalInterface is set to i's name.
+func (n *Network) SetNeighbor(i model.InterfaceID, nb driver.Neighbor) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, err := n.lookup(i); err != nil {
+		return fmt.Errorf("setting neighbor: %w", err)
+	}
+	nb.LocalInterface = i.Name
+	n.overrides[i] = neighborOverride{report: &nb}
+	return nil
+}
+
+// HideNeighbor makes Interface i report no LLDP neighbor. Hiding one
+// end of an up Link gives a one-sided report.
+func (n *Network) HideNeighbor(i model.InterfaceID) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, err := n.lookup(i); err != nil {
+		return fmt.Errorf("hiding neighbor: %w", err)
+	}
+	n.overrides[i] = neighborOverride{}
+	return nil
+}
+
+// ResetNeighbor undoes SetNeighbor or HideNeighbor, so Interface i
+// again reports its neighbor from the cabling.
+func (n *Network) ResetNeighbor(i model.InterfaceID) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.overrides, i)
+}
+
+// SetUnreachable makes every call on the Device's Drivers fail with
+// driver.ErrUnreachable, or stop failing.
+func (n *Network) SetUnreachable(id model.DeviceID, unreachable bool) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.devices[id]; !ok {
+		return fmt.Errorf("setting unreachable: no such device %s", id)
+	}
+	if unreachable {
+		n.unreachable[id] = true
+	} else {
+		delete(n.unreachable, id)
+	}
+	return nil
+}
+
+// Driver returns a new Driver for the Device.
+func (n *Network) Driver(id model.DeviceID) (driver.Driver, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.devices[id]; !ok {
+		return nil, fmt.Errorf("fake driver: no such device %s", id)
+	}
+	return &fakeDriver{net: n, id: id}, nil
+}
+
+// lookup returns the Interface. n.mu must be held.
+func (n *Network) lookup(i model.InterfaceID) (*iface, error) {
+	f, ok := n.devices[i.Device][i.Name]
+	if !ok {
+		return nil, fmt.Errorf("no such interface %s", i)
+	}
+	return f, nil
+}
+
+// oper derives an Interface's oper state. n.mu must be held.
+func (n *Network) oper(i model.InterfaceID) model.OperState {
+	f, err := n.lookup(i)
+	if err != nil || f.cfg.Admin != model.AdminUp {
+		return model.OperDown
+	}
+	l, ok := n.cabling.LinkAt(i)
+	if !ok || n.linkDown[l] {
+		return model.OperDown
+	}
+	peer, _ := l.Peer(i)
+	p, err := n.lookup(peer)
+	if err != nil || p.cfg.Admin != model.AdminUp {
+		return model.OperDown
+	}
+	return model.OperUp
+}
+
+// check returns an error if the Device is unreachable. n.mu must be
+// held.
+func (n *Network) check(id model.DeviceID) error {
+	if n.unreachable[id] {
+		return fmt.Errorf("fake device %s: %w", id, driver.ErrUnreachable)
+	}
+	return nil
+}
