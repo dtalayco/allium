@@ -6,7 +6,7 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test lint fmt clean lab-up lab-down
+.PHONY: all build test lint fmt clean lab-up lab-down lab-test
 
 all: lint test build
 
@@ -37,3 +37,7 @@ lab-up:
 
 lab-down:
 	./lab/lab-down.sh
+
+# Integration tests against the running lab (make lab-up first).
+lab-test:
+	./lab/lab-test.sh

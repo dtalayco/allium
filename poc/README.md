@@ -7,12 +7,17 @@ milestones and architecture in full.
 
 ## Quick Start
 
-Assuming you have the sonic-lab code checked out into `~/work/sonic-lab`:
+Assuming you have the sonic-lab code checked out into `~/work/sonic-lab`,
+run these from the repository root:
 
 ```sh
 export SONIC_LAB=~/work/sonic-lab
+cd poc
 make lab-up
 ```
+
+All `make` commands in this README run from `poc/`, where the
+Makefile is.
 
 In about a minute, the lab containers will come up. The controller
 instance is a WIP at this time.
@@ -30,9 +35,10 @@ Clean up with `make lab-down`.
   State). Under the model is a Driver interface with one Driver per
   Device.
 * **Drivers.** A fake Driver (in memory, loaded from YAML) backs all
-  unit tests. A SONiC Driver reading SONiC's Redis databases is next
-  (M1). gNMI is not in the `docker-sonic-vs` image, so Redis comes
-  first.
+  unit tests. The SONiC Driver reads SONiC's Redis databases, through
+  a forwarder the lab adds (assumption A2). gNMI is not in the
+  `docker-sonic-vs` image, so Redis comes first. A conformance suite
+  checks that every Driver meets the same contract.
 * **Few assumptions about switches.** Everything the POC needs from a
   switch is listed as an assumption (A1, A2, ...) in
   `doc/poc-notes/m0-sonic-access.md`. Every switch change is in one
@@ -47,9 +53,9 @@ Clean up with `make lab-down`.
 
 | Milestone | State |
 |---|---|
-| M0: Skeleton | Nearly done: build, CI, model, Driver interface and fake Driver are merged. The lab wrapper and SONiC access notes are in review (#6). |
-| M1: Read the network | Not started: SONiC Driver (#7), LLDP topology (#8), intended topology and diff (#9), API (#10). |
-| M2–M5 | Not started. |
+| M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
+| M1: Read the network | In progress. The SONiC Driver lists Interfaces (#7); LLDP neighbors (#18) are next. Not started: LLDP topology (#8), intended topology and diff (#9), API (#10). |
+| M2–M5 | Not started. SONiC Driver counters are #19. |
 
 The `allium` binary does nothing useful yet: it prints its version and
 waits for a signal.
@@ -62,7 +68,10 @@ waits for a signal.
 | `internal/model` | Core model, with no SONiC-specific code |
 | `internal/driver` | Driver interface |
 | `internal/driver/fake` | Fake Driver and YAML test fixtures |
-| `lab/` | Scripts that wrap sonic-lab (`make lab-up`, `make lab-down`) |
+| `internal/driver/sonic` | SONiC Driver (Redis), with recorded test data |
+| `internal/driver/drivertest` | Conformance suite every Driver's tests run |
+| `internal/redis` | Minimal Redis client, and an in-memory test server |
+| `lab/` | Scripts that wrap sonic-lab (`make lab-up`, `make lab-down`, `make lab-test`) |
 
 ## Dependencies
 
@@ -120,6 +129,10 @@ make lab-up
 
 It takes about 40 seconds and is safe to re-run on a running lab.
 `make lab-down` removes the lab's containers and volumes.
+
+`make lab-test` runs the integration tests (`TestLab*`) against the
+running lab. It builds the test binaries for Linux and runs them in a
+container on the lab network.
 
 Settings, all optional:
 
