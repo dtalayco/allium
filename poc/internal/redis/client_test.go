@@ -115,9 +115,34 @@ func TestErrorReply(t *testing.T) {
 		t.Errorf("Do replies = %#v, want [Error, PONG]", replies)
 	}
 
+	// A refused SELECT is the server's answer, not a connection
+	// failure, and the connection stays on the old database.
+	if _, err := c.HGetAll(ctx, 0, "OTHER"); err != nil {
+		t.Fatal(err)
+	}
 	s.FailCommand("SELECT")
-	if _, err := c.HGetAll(ctx, 4, "x"); !errors.As(err, &re) {
-		t.Errorf("failed SELECT: err = %v, want a redis.Error", err)
+	_, err = c.HGetAll(ctx, 4, "PORT|Ethernet0")
+	if !errors.As(err, &re) || errors.Is(err, redis.ErrConnection) {
+		t.Errorf("failed SELECT: err = %v, want a redis.Error and not ErrConnection", err)
+	}
+	s.FailCommand("")
+	got, err := c.HGetAll(ctx, 0, "OTHER")
+	if err != nil || got[0]["x"] != "1" {
+		t.Errorf("database 0 after failed SELECT = %v, %v; want x=1", got, err)
+	}
+	got, err = c.HGetAll(ctx, 4, "PORT|Ethernet0")
+	if err != nil || got[0]["admin_status"] != "up" {
+		t.Errorf("database 4 after SELECT recovers = %v, %v", got, err)
+	}
+}
+
+func TestSelectOutOfRange(t *testing.T) {
+	s := start(t)
+	c := newClient(t, s.Addr())
+	_, err := c.HGetAll(context.Background(), 99, "x")
+	var re redis.Error
+	if !errors.As(err, &re) || errors.Is(err, redis.ErrConnection) {
+		t.Errorf("SELECT 99: err = %v, want a redis.Error and not ErrConnection", err)
 	}
 }
 
@@ -291,6 +316,7 @@ func TestMalformedReplies(t *testing.T) {
 		"hash odd length": "*1\r\n$1\r\na\r\n",
 		"hash non-string": "*2\r\n:1\r\n:2\r\n",
 		"hash wrong type": ":1\r\n",
+		"line too long":   "-" + strings.Repeat("x", 5000) + "\r\n",
 	}
 	for name, reply := range cases {
 		t.Run(name, func(t *testing.T) {

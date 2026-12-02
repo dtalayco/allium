@@ -214,8 +214,13 @@ func TestErrors(t *testing.T) {
 	})
 }
 
+// unsupported lists the Driver methods not implemented yet. #18
+// removes Neighbors and #19 removes Counters.
+var unsupported = []string{"Neighbors", "Counters"}
+
 func TestConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Target{
+		Unsupported: unsupported,
 		New: func(t *testing.T) driver.Driver {
 			s := startLeaf1(t)
 			return newDriver(t, sonic.Config{Addr: s.Addr()})

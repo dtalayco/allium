@@ -22,6 +22,11 @@ type Target struct {
 	// Unreachable returns a new Driver whose Device cannot be reached.
 	// Run closes it. If nil, the unreachable check is skipped.
 	Unreachable func(t *testing.T) driver.Driver
+
+	// Unsupported names the methods ("Neighbors", "Counters") the
+	// Driver does not implement yet. Each must return an error
+	// wrapping errors.ErrUnsupported, and no other method may.
+	Unsupported []string
 }
 
 // method is one Driver method under test. call runs it and checks
@@ -74,11 +79,36 @@ func names(ifs []driver.Interface) []string {
 	return out
 }
 
+// checkUnsupported reports whether err is the error expected from
+// an unsupported method. For a method in unsupported it fails t
+// unless err wraps errors.ErrUnsupported. For any other method it
+// fails t if err does, and returns false.
+func checkUnsupported(t *testing.T, m method, unsupported []string, err error) bool {
+	t.Helper()
+	isUnsupported := errors.Is(err, errors.ErrUnsupported)
+	if slices.Contains(unsupported, m.name) {
+		if !isUnsupported {
+			t.Errorf("%s is listed as unsupported, but err = %v", m.name, err)
+		}
+		return true
+	}
+	if isUnsupported {
+		t.Errorf("%s returned ErrUnsupported but is not listed in Target.Unsupported: %v", m.name, err)
+		return true
+	}
+	return false
+}
+
 // Run checks the Driver contract against target.
 func Run(t *testing.T, target Target) {
 	t.Helper()
 	if target.New == nil {
 		t.Fatal("drivertest: Target.New is nil")
+	}
+	for _, name := range target.Unsupported {
+		if !slices.ContainsFunc(methods, func(m method) bool { return m.name == name }) {
+			t.Fatalf("drivertest: Target.Unsupported names unknown method %q", name)
+		}
 	}
 	open := func(t *testing.T, newDriver func(*testing.T) driver.Driver) driver.Driver {
 		d := newDriver(t)
@@ -93,7 +123,7 @@ func Run(t *testing.T, target Target) {
 		}
 		for _, m := range methods {
 			err := m.call(t, context.Background(), d)
-			if err != nil && !errors.Is(err, errors.ErrUnsupported) {
+			if !checkUnsupported(t, m, target.Unsupported, err) && err != nil {
 				t.Errorf("%s: %v", m.name, err)
 			}
 		}
@@ -136,7 +166,7 @@ func Run(t *testing.T, target Target) {
 		d := open(t, target.Unreachable)
 		for _, m := range methods {
 			err := m.call(t, context.Background(), d)
-			if !errors.Is(err, driver.ErrUnreachable) && !errors.Is(err, errors.ErrUnsupported) {
+			if !checkUnsupported(t, m, target.Unsupported, err) && !errors.Is(err, driver.ErrUnreachable) {
 				t.Errorf("%s on unreachable Device: err = %v, want ErrUnreachable", m.name, err)
 			}
 		}
@@ -150,7 +180,7 @@ func Run(t *testing.T, target Target) {
 				for range 5 {
 					for _, m := range methods {
 						err := m.call(t, context.Background(), d)
-						if err != nil && !errors.Is(err, errors.ErrUnsupported) {
+						if !checkUnsupported(t, m, target.Unsupported, err) && err != nil {
 							t.Errorf("%s: %v", m.name, err)
 						}
 					}

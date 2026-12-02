@@ -75,7 +75,14 @@ func (c *Client) Close() error {
 // those. An Error reply does not fail the request.
 //
 // If ctx is done before the replies arrive, Do returns an error
-// wrapping ctx.Err(). Transport errors wrap ErrConnection.
+// wrapping ctx.Err(). Transport errors wrap ErrConnection. If the
+// server refuses to select db, Do returns an error wrapping that
+// Error reply, and the connection stays open.
+//
+// Requests are serialized, and the wait for an earlier request does
+// not watch ctx: a request queued behind a stalled one waits until
+// that one's deadline before failing on its own. Callers bound this
+// with their deadlines, as the SONiC Driver does with its timeout.
 func (c *Client) Do(ctx context.Context, db int, cmds ...[]string) ([]any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("redis %s: %w", c.addr, err)
@@ -88,7 +95,12 @@ func (c *Client) Do(ctx context.Context, db int, cmds ...[]string) ([]any, error
 		return nil, err
 	}
 	replies, err := c.exchange(ctx, conn, db, cmds)
-	if err != nil {
+	var selectErr *selectError
+	switch {
+	case errors.As(err, &selectErr):
+		// The server answered; the connection is fine.
+		return nil, fmt.Errorf("redis %s: %w", c.addr, selectErr)
+	case err != nil:
 		c.drop(conn)
 		return nil, c.classify(ctx, err)
 	}
@@ -175,7 +187,14 @@ func (c *Client) exchange(ctx context.Context, conn net.Conn, db int, cmds [][]s
 	stop := context.AfterFunc(ctx, func() {
 		_ = conn.SetDeadline(time.Unix(1, 0)) // in the past
 	})
-	defer stop()
+	defer func() {
+		// If the cancel func has started, it may set the deadline after
+		// a later request sets its own, so the connection can't be
+		// trusted. Redial instead.
+		if !stop() {
+			c.drop(conn)
+		}
+	}()
 
 	selecting := c.db != db
 	if selecting {
@@ -199,13 +218,27 @@ func (c *Client) exchange(ctx context.Context, conn net.Conn, db int, cmds [][]s
 	}
 	if selecting {
 		if e, ok := replies[0].(Error); ok {
-			return nil, fmt.Errorf("selecting database %d: %w", db, e)
+			return nil, &selectError{db: db, err: e}
 		}
 		c.db = db
 		replies = replies[1:]
 	}
 	return replies, nil
 }
+
+// selectError reports an Error reply to SELECT. The pipeline's other
+// replies are discarded, since those commands ran in the wrong
+// database.
+type selectError struct {
+	db  int
+	err Error
+}
+
+func (e *selectError) Error() string {
+	return fmt.Sprintf("selecting database %d: %v", e.db, e.err)
+}
+
+func (e *selectError) Unwrap() error { return e.err }
 
 // HGetAll returns the fields of each hash in keys, from database db,
 // in one pipeline. A missing key gives an empty map.

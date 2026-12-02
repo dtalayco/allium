@@ -167,6 +167,11 @@ const (
 // yet; then admin state, speed and MTU come from CONFIG_DB and oper
 // state is unknown. Values that are missing or do not parse are
 // reported as unknown (zero).
+//
+// A SONiC switch always has ports, so if CONFIG_DB lists none,
+// Interfaces returns an error rather than an empty list. That happens
+// when Config.DBs is wrong, or before the switch has loaded its
+// configuration.
 func (d *Driver) Interfaces(ctx context.Context) ([]driver.Interface, error) {
 	const op = "interfaces"
 	callCtx, cancel, err := d.begin(ctx, op)
@@ -178,6 +183,10 @@ func (d *Driver) Interfaces(ctx context.Context) ([]driver.Interface, error) {
 	keys, err := d.client.Scan(callCtx, d.dbs.Config, configPortPrefix+"*")
 	if err != nil {
 		return nil, d.fail(ctx, callCtx, op, err)
+	}
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("sonic device %s: %s: no %s* keys in CONFIG_DB (database %d)",
+			d.id, op, configPortPrefix, d.dbs.Config)
 	}
 	portNames := make([]string, len(keys))
 	for i, k := range keys {

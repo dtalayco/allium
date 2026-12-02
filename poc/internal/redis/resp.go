@@ -101,12 +101,18 @@ func parseLen(s string, limit int) (int, error) {
 }
 
 // readLine reads a CRLF-terminated line and returns it without the
-// CRLF.
+// CRLF. A line must fit in r's buffer (4096 bytes by default); that
+// bounds simple string and error replies as the limits above bound
+// the rest.
 func readLine(r *bufio.Reader) (string, error) {
-	line, err := r.ReadString('\n')
+	b, err := r.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		return "", errors.New("reply line too long")
+	}
 	if err != nil {
 		return "", err
 	}
+	line := string(b)
 	if len(line) < 2 || line[len(line)-2] != '\r' {
 		return "", errors.New("reply line not terminated by CRLF")
 	}
