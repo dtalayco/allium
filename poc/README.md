@@ -5,6 +5,20 @@ job is to test the design in `doc/` against real switches and feed
 what it learns back into the design. `doc/poc.md` covers the goals,
 milestones and architecture in full.
 
+## Quick Start
+
+Assuming you have the sonic-lab code checked out into `~/work/sonic-lab`:
+
+```sh
+export SONIC_LAB=~/work/sonic-lab
+make lab-up
+```
+
+In about a minute, the lab containers will come up. The controller
+instance is a WIP at this time.
+
+Clean up with `make lab-down`.
+
 ## Approach
 
 * **Sample application: a Link heat map.** The controller discovers
