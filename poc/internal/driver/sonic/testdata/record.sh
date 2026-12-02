@@ -12,7 +12,10 @@ c="sonic-$sw"
 
 # db number and key pattern, one per line.
 patterns='4 PORT|*
-0 PORT_TABLE:*'
+4 DEVICE_METADATA|localhost
+0 PORT_TABLE:*
+0 LLDP_ENTRY_TABLE:*
+0 LLDP_LOC_CHASSIS'
 
 echo "$patterns" | while read -r db pat; do
 	docker exec "$c" redis-cli -n "$db" --scan --pattern "$pat" | sort |

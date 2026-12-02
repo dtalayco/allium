@@ -1,13 +1,50 @@
 {
  "0": {
+  "LLDP_ENTRY_TABLE:Ethernet0": {
+   "lldp_rem_chassis_id": "26:cd:88:d3:df:85",
+   "lldp_rem_chassis_id_subtype": "4",
+   "lldp_rem_index": "1",
+   "lldp_rem_man_addr": "172.18.0.9,fd00:0:0:fde8::1",
+   "lldp_rem_port_desc": "Ethernet0",
+   "lldp_rem_port_id": "fortyGigE0/0",
+   "lldp_rem_port_id_subtype": "7",
+   "lldp_rem_sys_cap_enabled": "28 00",
+   "lldp_rem_sys_cap_supported": "28 00",
+   "lldp_rem_sys_desc": "SONiC Software Version: SONiC.master.0-dirty-20261012.122350 - HwSku: Force10-S6000 - Distribution: Debian 12.15 - Kernel: 6.8.0-117-generic",
+   "lldp_rem_sys_name": "c23751a18575",
+   "lldp_rem_time_mark": "67"
+  },
+  "LLDP_ENTRY_TABLE:Ethernet4": {
+   "lldp_rem_chassis_id": "de:f1:21:d7:30:3a",
+   "lldp_rem_chassis_id_subtype": "4",
+   "lldp_rem_index": "3",
+   "lldp_rem_man_addr": "172.18.0.10,fd00:0:0:fde9::1",
+   "lldp_rem_port_desc": "Ethernet0",
+   "lldp_rem_port_id": "fortyGigE0/0",
+   "lldp_rem_port_id_subtype": "7",
+   "lldp_rem_sys_cap_enabled": "28 00",
+   "lldp_rem_sys_cap_supported": "28 00",
+   "lldp_rem_sys_desc": "SONiC Software Version: SONiC.master.0-dirty-20261012.122350 - HwSku: Force10-S6000 - Distribution: Debian 12.15 - Kernel: 6.8.0-117-generic",
+   "lldp_rem_sys_name": "286871a14008",
+   "lldp_rem_time_mark": "65"
+  },
+  "LLDP_LOC_CHASSIS": {
+   "lldp_loc_chassis_id": "3e:a0:94:cc:1b:e5",
+   "lldp_loc_chassis_id_subtype": "4",
+   "lldp_loc_man_addr": "172.18.0.2,fd00:0:0:fe4c::1",
+   "lldp_loc_sys_cap_enabled": "28 00",
+   "lldp_loc_sys_cap_supported": "28 00",
+   "lldp_loc_sys_desc": "SONiC Software Version: SONiC.master.0-dirty-20261012.122350 - HwSku: Force10-S6000 - Distribution: Debian 12.15 - Kernel: 6.8.0-117-generic",
+   "lldp_loc_sys_name": "fc1513aede97"
+  },
   "PORT_TABLE:Ethernet0": {
    "admin_status": "up",
    "alias": "fortyGigE0/0",
    "flap_count": "3",
    "index": "0",
    "lanes": "25,26,27,28",
-   "last_down_time": "Tue Dec 01 21:55:50 2026",
-   "last_up_time": "Tue Dec 01 21:55:50 2026",
+   "last_down_time": "Wed Dec 02 04:25:27 2026",
+   "last_up_time": "Wed Dec 02 04:25:27 2026",
    "mtu": "9100",
    "oper_status": "up",
    "speed": "100000",
@@ -170,10 +207,11 @@
   "PORT_TABLE:Ethernet4": {
    "admin_status": "up",
    "alias": "fortyGigE0/4",
-   "flap_count": "1",
+   "flap_count": "3",
    "index": "1",
    "lanes": "29,30,31,32",
-   "last_up_time": "Tue Dec 01 21:55:50 2026",
+   "last_down_time": "Wed Dec 02 04:25:27 2026",
+   "last_up_time": "Wed Dec 02 04:25:27 2026",
    "mtu": "9100",
    "oper_status": "up",
    "speed": "100000",
@@ -292,11 +330,10 @@
   "PORT_TABLE:Ethernet8": {
    "admin_status": "up",
    "alias": "fortyGigE0/8",
-   "flap_count": "3",
+   "flap_count": "1",
    "index": "2",
    "lanes": "33,34,35,36",
-   "last_down_time": "Tue Dec 01 21:55:50 2026",
-   "last_up_time": "Tue Dec 01 21:55:50 2026",
+   "last_up_time": "Wed Dec 02 04:25:27 2026",
    "mtu": "9100",
    "oper_status": "up",
    "speed": "100000",
@@ -365,6 +402,12 @@
   }
  },
  "4": {
+  "DEVICE_METADATA|localhost": {
+   "buffer_model": "traditional",
+   "hwsku": "Force10-S6000",
+   "mac": "3e:a0:94:cc:1b:e5",
+   "switch_type": "switch"
+  },
   "PORT|Ethernet0": {
    "admin_status": "up",
    "alias": "fortyGigE0/0",

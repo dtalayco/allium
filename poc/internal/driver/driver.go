@@ -85,10 +85,20 @@ type Interface struct {
 // DeviceID and Interface name; how it does so is Driver-specific.
 // The core treats a Neighbor as a claim by one end of a possible
 // Link, not as a Link.
+//
+// RemoteDevice is empty when the Driver cannot tell which Device the
+// remote end is, such as a Device Allium does not manage.
+// RemoteInterface is always set.
 type Neighbor struct {
 	LocalInterface  string         `json:"local_interface"`
 	RemoteDevice    model.DeviceID `json:"remote_device"`
 	RemoteInterface string         `json:"remote_interface"`
+
+	// RemoteChassisID is the remote end's LLDP chassis ID as reported,
+	// or empty if the Driver does not provide it. It lets the core
+	// name a Device it does not manage, and notice a managed Device
+	// whose chassis ID has changed.
+	RemoteChassisID string `json:"remote_chassis_id,omitempty"`
 }
 
 // Remote returns the InterfaceID of the reported remote end.

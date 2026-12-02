@@ -339,9 +339,18 @@ func TestMismatchedNeighbor(t *testing.T) {
 	if err := n.SetNeighbor(ifc("leaf1", "Ethernet99"), want); err == nil {
 		t.Error("SetNeighbor on unknown Interface succeeded")
 	}
+	// An unidentified remote Device is allowed; the remote Interface
+	// is still required.
+	unknown := ifc("spine1", "Ethernet12")
+	if err := n.SetNeighbor(unknown, driver.Neighbor{RemoteInterface: "eth1"}); err != nil {
+		t.Errorf("SetNeighbor with no remote Device: %v", err)
+	}
+	if nb := neighbors(t, drv(t, n, "spine1"))[unknown.Name]; nb.RemoteDevice != "" || nb.RemoteInterface != "eth1" {
+		t.Errorf("unidentified neighbor = %+v", nb)
+	}
 	for _, bad := range []driver.Neighbor{
-		{RemoteInterface: "eth1"},   // no remote device
-		{RemoteDevice: "host1"},     // no remote Interface
+		{RemoteDevice: "host1"}, // no remote Interface
+		{RemoteDevice: "-", RemoteInterface: ""},
 		{LocalInterface: "ignored"}, // nothing
 	} {
 		if err := n.SetNeighbor(leaf, bad); err == nil {
