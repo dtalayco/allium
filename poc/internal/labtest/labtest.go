@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dtalayco/allium/poc/internal/driver/sonic"
 	"github.com/dtalayco/allium/poc/internal/intent"
@@ -72,6 +73,10 @@ func SwitchLinks(t *testing.T) []model.Link {
 	return links
 }
 
+// webmeshClient bounds each webmesh request, so a hung webmesh fails
+// the test instead of hanging it.
+var webmeshClient = &http.Client{Timeout: 10 * time.Second}
+
 // SetLinkUp brings a lab Link up or down through the webmesh API at
 // ALLIUM_LAB_WEBMESH, or skips t if that is not set.
 //
@@ -91,7 +96,7 @@ func SetLinkUp(t *testing.T, l model.Link, up bool) {
 	var last string
 	for _, id := range []string{name(l.A()) + "<->" + name(l.B()), name(l.B()) + "<->" + name(l.A())} {
 		u := fmt.Sprintf("%s/v1/links/%s/%s", base, url.PathEscape(id), state)
-		resp, err := http.Post(u, "", nil)
+		resp, err := webmeshClient.Post(u, "", nil)
 		if err != nil {
 			t.Fatalf("webmesh: %v", err)
 		}
