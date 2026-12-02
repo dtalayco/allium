@@ -2,65 +2,30 @@ package sonic_test
 
 import (
 	"context"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/dtalayco/allium/poc/internal/driver"
 	"github.com/dtalayco/allium/poc/internal/driver/sonic"
+	"github.com/dtalayco/allium/poc/internal/labtest"
 	"github.com/dtalayco/allium/poc/internal/model"
 )
 
-// labTopology is the part of sonic-lab's topology.yml the test needs.
-type labTopology struct {
-	Topology struct {
-		Switches map[string]any `yaml:"switches"`
-		Links    []struct {
-			Endpoints []struct {
-				Device string `yaml:"device"`
-				Port   string `yaml:"port"`
-			} `yaml:"endpoints"`
-		} `yaml:"links"`
-	} `yaml:"topology"`
-}
-
-// expectedNeighbors reads the lab's topology.yml and returns, for each
-// switch, the Neighbors LLDP should report: both ends of every
-// switch-to-switch Link. Hosts do not run LLDP, so host Links are
-// left out. Switch endpoints are named "<switch>-linux".
-func expectedNeighbors(t *testing.T, path string) map[model.DeviceID][]driver.Neighbor {
+// expectedNeighbors returns, for each switch, the Neighbors LLDP should
+// report: both ends of every switch-to-switch Link in the lab.
+func expectedNeighbors(t *testing.T) map[model.DeviceID][]driver.Neighbor {
 	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var topo labTopology
-	if err := yaml.Unmarshal(b, &topo); err != nil {
-		t.Fatalf("parsing %s: %v", path, err)
-	}
-	isSwitch := func(dev string) (model.DeviceID, bool) {
-		name := strings.TrimSuffix(dev, "-linux")
-		_, ok := topo.Topology.Switches[name]
-		return model.DeviceID(name), ok
-	}
 	want := map[model.DeviceID][]driver.Neighbor{}
-	for _, l := range topo.Topology.Links {
-		if len(l.Endpoints) != 2 {
-			t.Fatalf("%s: link with %d endpoints", path, len(l.Endpoints))
+	for _, l := range labtest.SwitchLinks(t) {
+		for _, end := range l.Ends() {
+			peer, _ := l.Peer(end)
+			want[end.Device] = append(want[end.Device], driver.Neighbor{
+				LocalInterface: end.Name, RemoteDevice: peer.Device, RemoteInterface: peer.Name,
+			})
 		}
-		a, b := l.Endpoints[0], l.Endpoints[1]
-		da, okA := isSwitch(a.Device)
-		db, okB := isSwitch(b.Device)
-		if !okA || !okB {
-			continue
-		}
-		want[da] = append(want[da], driver.Neighbor{LocalInterface: a.Port, RemoteDevice: db, RemoteInterface: b.Port})
-		want[db] = append(want[db], driver.Neighbor{LocalInterface: b.Port, RemoteDevice: da, RemoteInterface: a.Port})
 	}
 	for _, nbs := range want {
 		slices.SortFunc(nbs, func(x, y driver.Neighbor) int {
@@ -71,16 +36,10 @@ func expectedNeighbors(t *testing.T, path string) map[model.DeviceID][]driver.Ne
 }
 
 // TestLabNeighbors checks that, once every switch's chassis ID is
-// learned, LLDP neighbors match the lab topology from both ends. It
-// needs ALLIUM_LAB_TOPOLOGY, the lab's topology.yml, as well as
-// ALLIUM_LAB_SWITCHES.
+// learned, LLDP neighbors match the lab topology from both ends.
 func TestLabNeighbors(t *testing.T) {
-	cfgs := labSwitches(t)
-	path := os.Getenv("ALLIUM_LAB_TOPOLOGY")
-	if path == "" {
-		t.Skip("ALLIUM_LAB_TOPOLOGY not set; run 'make lab-test' with the lab up")
-	}
-	want := expectedNeighbors(t, path)
+	cfgs := labtest.Switches(t)
+	want := expectedNeighbors(t)
 
 	ctx := context.Background()
 	chassis := &sonic.ChassisMap{}
