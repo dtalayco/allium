@@ -7,12 +7,17 @@ milestones and architecture in full.
 
 ## Quick Start
 
-Assuming you have the sonic-lab code checked out into `~/work/sonic-lab`:
+Assuming you have the sonic-lab code checked out into `~/work/sonic-lab`,
+run these from the repository root:
 
 ```sh
 export SONIC_LAB=~/work/sonic-lab
+cd poc
 make lab-up
 ```
+
+All `make` commands in this README run from `poc/`, where the
+Makefile is.
 
 In about a minute, the lab containers will come up. The controller
 instance is a WIP at this time.
