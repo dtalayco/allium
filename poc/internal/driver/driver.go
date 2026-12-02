@@ -93,6 +93,12 @@ type Neighbor struct {
 	LocalInterface  string         `json:"local_interface"`
 	RemoteDevice    model.DeviceID `json:"remote_device"`
 	RemoteInterface string         `json:"remote_interface"`
+
+	// RemoteChassisID is the remote end's LLDP chassis ID as reported,
+	// or empty if the Driver does not provide it. It lets the core
+	// name a Device it does not manage, and notice a managed Device
+	// whose chassis ID has changed.
+	RemoteChassisID string `json:"remote_chassis_id,omitempty"`
 }
 
 // Remote returns the InterfaceID of the reported remote end.

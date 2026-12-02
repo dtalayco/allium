@@ -17,6 +17,9 @@ const (
 	leaf1Chassis  = "3e:a0:94:cc:1b:e5"
 	spine1Chassis = "26:cd:88:d3:df:85"
 	spine2Chassis = "de:f1:21:d7:30:3a"
+	leaf2Chassis  = "1a:11:32:0f:ea:02"
+	leaf3Chassis  = "7e:36:d8:c1:1f:a8"
+	leaf4Chassis  = "aa:88:cc:3f:89:ef"
 )
 
 // startRecorded serves testdata/<name>.json.
@@ -68,20 +71,20 @@ func TestNeighborsRecorded(t *testing.T) {
 	// unidentified remote. Order is lexical.
 	want := map[string][]driver.Neighbor{
 		"leaf1": {
-			{LocalInterface: "Ethernet0", RemoteDevice: "spine1", RemoteInterface: "Ethernet0"},
-			{LocalInterface: "Ethernet4", RemoteDevice: "spine2", RemoteInterface: "Ethernet0"},
+			{LocalInterface: "Ethernet0", RemoteDevice: "spine1", RemoteInterface: "Ethernet0", RemoteChassisID: spine1Chassis},
+			{LocalInterface: "Ethernet4", RemoteDevice: "spine2", RemoteInterface: "Ethernet0", RemoteChassisID: spine2Chassis},
 		},
 		"spine1": {
-			{LocalInterface: "Ethernet0", RemoteDevice: "leaf1", RemoteInterface: "Ethernet0"},
-			{LocalInterface: "Ethernet12", RemoteInterface: "Ethernet0"},
-			{LocalInterface: "Ethernet4", RemoteInterface: "Ethernet0"},
-			{LocalInterface: "Ethernet8", RemoteInterface: "Ethernet0"},
+			{LocalInterface: "Ethernet0", RemoteDevice: "leaf1", RemoteInterface: "Ethernet0", RemoteChassisID: leaf1Chassis},
+			{LocalInterface: "Ethernet12", RemoteInterface: "Ethernet0", RemoteChassisID: leaf4Chassis},
+			{LocalInterface: "Ethernet4", RemoteInterface: "Ethernet0", RemoteChassisID: leaf2Chassis},
+			{LocalInterface: "Ethernet8", RemoteInterface: "Ethernet0", RemoteChassisID: leaf3Chassis},
 		},
 		"spine2": {
-			{LocalInterface: "Ethernet0", RemoteDevice: "leaf1", RemoteInterface: "Ethernet4"},
-			{LocalInterface: "Ethernet12", RemoteInterface: "Ethernet4"},
-			{LocalInterface: "Ethernet4", RemoteInterface: "Ethernet4"},
-			{LocalInterface: "Ethernet8", RemoteInterface: "Ethernet4"},
+			{LocalInterface: "Ethernet0", RemoteDevice: "leaf1", RemoteInterface: "Ethernet4", RemoteChassisID: leaf1Chassis},
+			{LocalInterface: "Ethernet12", RemoteInterface: "Ethernet4", RemoteChassisID: leaf4Chassis},
+			{LocalInterface: "Ethernet4", RemoteInterface: "Ethernet4", RemoteChassisID: leaf2Chassis},
+			{LocalInterface: "Ethernet8", RemoteInterface: "Ethernet4", RemoteChassisID: leaf3Chassis},
 		},
 	}
 	for sw, w := range want {
@@ -103,8 +106,8 @@ func TestNeighborsWithoutChassisMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []driver.Neighbor{
-		{LocalInterface: "Ethernet0", RemoteInterface: "Ethernet0"},
-		{LocalInterface: "Ethernet4", RemoteInterface: "Ethernet0"},
+		{LocalInterface: "Ethernet0", RemoteInterface: "Ethernet0", RemoteChassisID: spine1Chassis},
+		{LocalInterface: "Ethernet4", RemoteInterface: "Ethernet0", RemoteChassisID: spine2Chassis},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Neighbors = %+v, want %+v", got, want)
@@ -115,7 +118,8 @@ func TestNeighborsRemotePort(t *testing.T) {
 	appl := sonic.DefaultDBs.Appl
 	s := startData(t, redistest.Data{appl: {
 		"LLDP_ENTRY_TABLE:Ethernet0": {"lldp_rem_port_desc": "Ethernet8", "lldp_rem_port_id": "fortyGigE0/8", "lldp_rem_chassis_id": "AA:BB:CC:00:00:01"},
-		"LLDP_ENTRY_TABLE:Ethernet4": {"lldp_rem_port_id": "eth1"},
+		// An alias is not an Interface name, so this one is skipped.
+		"LLDP_ENTRY_TABLE:Ethernet4": {"lldp_rem_port_id": "fortyGigE0/4"},
 		"LLDP_ENTRY_TABLE:Ethernet8": {"lldp_rem_chassis_id": "aa:bb:cc:00:00:02"},
 	}})
 	chassis := &sonic.ChassisMap{}
@@ -126,9 +130,8 @@ func TestNeighborsRemotePort(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []driver.Neighbor{
-		{LocalInterface: "Ethernet0", RemoteDevice: "spine9", RemoteInterface: "Ethernet8"},
-		{LocalInterface: "Ethernet4", RemoteInterface: "eth1"},
-		// Ethernet8 has no remote port, so it is skipped.
+		{LocalInterface: "Ethernet0", RemoteDevice: "spine9", RemoteInterface: "Ethernet8", RemoteChassisID: "AA:BB:CC:00:00:01"},
+		// Ethernet4 and Ethernet8 have no remote port name.
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Neighbors = %+v, want %+v", got, want)

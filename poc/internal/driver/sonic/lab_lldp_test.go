@@ -102,6 +102,15 @@ func TestLabNeighbors(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", d.Device(), err)
 			}
+			// topology.yml has no chassis IDs. Check each one resolves
+			// to the reported Device, then compare without them.
+			for i, nb := range got {
+				if dev, _ := chassis.Lookup(nb.RemoteChassisID); dev != nb.RemoteDevice {
+					t.Errorf("%s %s: chassis ID %q maps to %q, but RemoteDevice is %q",
+						d.Device(), nb.LocalInterface, nb.RemoteChassisID, dev, nb.RemoteDevice)
+				}
+				got[i].RemoteChassisID = ""
+			}
 			w := want[d.Device()]
 			if reflect.DeepEqual(got, w) {
 				t.Logf("%s: %d neighbors, as in the topology", d.Device(), len(got))

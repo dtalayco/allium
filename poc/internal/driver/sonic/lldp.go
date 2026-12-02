@@ -21,6 +21,13 @@ const (
 // ChassisMap maps LLDP chassis IDs to DeviceIDs. It is safe for
 // concurrent use, and the zero value is an empty map ready to use.
 // Chassis IDs are compared without regard to case.
+//
+// The map is only as current as the last LearnChassis. A switch's
+// chassis ID is its MAC, which changes when a lab switch is
+// recreated. Until the map is updated, that switch's neighbors are
+// reported as unidentified. So the controller must call LearnChassis
+// whenever it connects or reconnects to a Device, not just once at
+// startup.
 type ChassisMap struct {
 	mu sync.RWMutex
 	m  map[string]model.DeviceID
@@ -58,7 +65,7 @@ func (c *ChassisMap) Lookup(id string) (model.DeviceID, bool) {
 
 // LearnChassis reads each Driver's chassis ID and records it in m.
 // It tries every Driver, and returns the errors of those that failed,
-// joined.
+// joined. Call it again when a Device reconnects; see ChassisMap.
 func LearnChassis(ctx context.Context, m *ChassisMap, drivers ...*Driver) error {
 	var errs []error
 	for _, d := range drivers {
@@ -106,10 +113,13 @@ func (d *Driver) ChassisID(ctx context.Context) (string, error) {
 // sorted by local Interface name.
 //
 // The remote Device is found by chassis ID in the Driver's ChassisMap;
-// if it is not there, RemoteDevice is empty. The remote Interface is
+// if it is not there, RemoteDevice is empty. RemoteChassisID is
+// always the chassis ID LLDP reported. The remote Interface is
 // lldp_rem_port_desc, which SONiC sets to the port name unless the
-// port has a description, or else lldp_rem_port_id (the alias, on
-// SONiC). An entry with neither is skipped.
+// port has a description. An entry without it is skipped.
+// lldp_rem_port_id is not used: on SONiC it is the port alias, which
+// is not an Interface name. Mapping aliases to names, which would also
+// handle ports with descriptions, is #22.
 //
 // Neighbors reports what LLDP reports. LLDP entries outlive a link
 // going down by up to the LLDP TTL (about two minutes), so callers
@@ -137,16 +147,15 @@ func (d *Driver) Neighbors(ctx context.Context) ([]driver.Neighbor, error) {
 	for i, e := range entries {
 		remote := e["lldp_rem_port_desc"]
 		if remote == "" {
-			remote = e["lldp_rem_port_id"]
+			continue // removed between SCAN and HGETALL, or no port name
 		}
-		if remote == "" {
-			continue // removed between SCAN and HGETALL, or malformed
-		}
-		dev, _ := d.chassis.Lookup(e["lldp_rem_chassis_id"])
+		chassisID := e["lldp_rem_chassis_id"]
+		dev, _ := d.chassis.Lookup(chassisID)
 		out = append(out, driver.Neighbor{
 			LocalInterface:  strings.TrimPrefix(keys[i], lldpEntryPrefix),
 			RemoteDevice:    dev,
 			RemoteInterface: remote,
+			RemoteChassisID: chassisID,
 		})
 	}
 	return out, nil
