@@ -30,6 +30,11 @@ import (
 //   - If ctx is done, a method returns an error wrapping ctx.Err().
 //   - After Close, every method except Device and Close returns an
 //     error wrapping ErrClosed.
+//   - A method the Driver does not implement yet returns an error
+//     wrapping errors.ErrUnsupported. The checks above still come
+//     first: a done context or a closed Driver is reported as such.
+//
+// Package drivertest checks this contract.
 type Driver interface {
 	// Device returns the ID of the Device this Driver talks to.
 	Device() model.DeviceID

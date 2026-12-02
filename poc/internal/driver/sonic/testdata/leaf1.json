@@ -1,0 +1,625 @@
+{
+ "0": {
+  "PORT_TABLE:Ethernet0": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/0",
+   "flap_count": "3",
+   "index": "0",
+   "lanes": "25,26,27,28",
+   "last_down_time": "Tue Dec 01 21:55:50 2026",
+   "last_up_time": "Tue Dec 01 21:55:50 2026",
+   "mtu": "9100",
+   "oper_status": "up",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet100": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/100",
+   "flap_count": "0",
+   "index": "25",
+   "lanes": "121,122,123,124",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet104": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/104",
+   "flap_count": "0",
+   "index": "26",
+   "lanes": "81,82,83,84",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet108": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/108",
+   "flap_count": "0",
+   "index": "27",
+   "lanes": "85,86,87,88",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet112": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/112",
+   "flap_count": "0",
+   "index": "28",
+   "lanes": "93,94,95,96",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet116": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/116",
+   "flap_count": "0",
+   "index": "29",
+   "lanes": "89,90,91,92",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet12": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/12",
+   "flap_count": "0",
+   "index": "3",
+   "lanes": "37,38,39,40",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet120": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/120",
+   "flap_count": "0",
+   "index": "30",
+   "lanes": "101,102,103,104",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet124": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/124",
+   "flap_count": "0",
+   "index": "31",
+   "lanes": "97,98,99,100",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet16": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/16",
+   "flap_count": "0",
+   "index": "4",
+   "lanes": "45,46,47,48",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet20": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/20",
+   "flap_count": "0",
+   "index": "5",
+   "lanes": "41,42,43,44",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet24": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/24",
+   "flap_count": "0",
+   "index": "6",
+   "lanes": "1,2,3,4",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet28": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/28",
+   "flap_count": "0",
+   "index": "7",
+   "lanes": "5,6,7,8",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet32": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/32",
+   "flap_count": "0",
+   "index": "8",
+   "lanes": "13,14,15,16",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet36": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/36",
+   "flap_count": "0",
+   "index": "9",
+   "lanes": "9,10,11,12",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet4": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/4",
+   "flap_count": "1",
+   "index": "1",
+   "lanes": "29,30,31,32",
+   "last_up_time": "Tue Dec 01 21:55:50 2026",
+   "mtu": "9100",
+   "oper_status": "up",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet40": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/40",
+   "flap_count": "0",
+   "index": "10",
+   "lanes": "17,18,19,20",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet44": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/44",
+   "flap_count": "0",
+   "index": "11",
+   "lanes": "21,22,23,24",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet48": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/48",
+   "flap_count": "0",
+   "index": "12",
+   "lanes": "53,54,55,56",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet52": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/52",
+   "flap_count": "0",
+   "index": "13",
+   "lanes": "49,50,51,52",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet56": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/56",
+   "flap_count": "0",
+   "index": "14",
+   "lanes": "57,58,59,60",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet60": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/60",
+   "flap_count": "0",
+   "index": "15",
+   "lanes": "61,62,63,64",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet64": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/64",
+   "flap_count": "0",
+   "index": "16",
+   "lanes": "69,70,71,72",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet68": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/68",
+   "flap_count": "0",
+   "index": "17",
+   "lanes": "65,66,67,68",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet72": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/72",
+   "flap_count": "0",
+   "index": "18",
+   "lanes": "73,74,75,76",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet76": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/76",
+   "flap_count": "0",
+   "index": "19",
+   "lanes": "77,78,79,80",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet8": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/8",
+   "flap_count": "3",
+   "index": "2",
+   "lanes": "33,34,35,36",
+   "last_down_time": "Tue Dec 01 21:55:50 2026",
+   "last_up_time": "Tue Dec 01 21:55:50 2026",
+   "mtu": "9100",
+   "oper_status": "up",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet80": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/80",
+   "flap_count": "0",
+   "index": "20",
+   "lanes": "109,110,111,112",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet84": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/84",
+   "flap_count": "0",
+   "index": "21",
+   "lanes": "105,106,107,108",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet88": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/88",
+   "flap_count": "0",
+   "index": "22",
+   "lanes": "113,114,115,116",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet92": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/92",
+   "flap_count": "0",
+   "index": "23",
+   "lanes": "117,118,119,120",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:Ethernet96": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/96",
+   "flap_count": "0",
+   "index": "24",
+   "lanes": "125,126,127,128",
+   "mtu": "9100",
+   "oper_status": "down",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT_TABLE:PortConfigDone": {
+   "count": "32"
+  },
+  "PORT_TABLE:PortInitDone": {
+   "lanes": "0"
+  }
+ },
+ "4": {
+  "PORT|Ethernet0": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/0",
+   "index": "0",
+   "lanes": "25,26,27,28",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet100": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/100",
+   "index": "25",
+   "lanes": "121,122,123,124",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet104": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/104",
+   "index": "26",
+   "lanes": "81,82,83,84",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet108": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/108",
+   "index": "27",
+   "lanes": "85,86,87,88",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet112": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/112",
+   "index": "28",
+   "lanes": "93,94,95,96",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet116": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/116",
+   "index": "29",
+   "lanes": "89,90,91,92",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet12": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/12",
+   "index": "3",
+   "lanes": "37,38,39,40",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet120": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/120",
+   "index": "30",
+   "lanes": "101,102,103,104",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet124": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/124",
+   "index": "31",
+   "lanes": "97,98,99,100",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet16": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/16",
+   "index": "4",
+   "lanes": "45,46,47,48",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet20": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/20",
+   "index": "5",
+   "lanes": "41,42,43,44",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet24": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/24",
+   "index": "6",
+   "lanes": "1,2,3,4",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet28": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/28",
+   "index": "7",
+   "lanes": "5,6,7,8",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet32": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/32",
+   "index": "8",
+   "lanes": "13,14,15,16",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet36": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/36",
+   "index": "9",
+   "lanes": "9,10,11,12",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet4": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/4",
+   "index": "1",
+   "lanes": "29,30,31,32",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet40": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/40",
+   "index": "10",
+   "lanes": "17,18,19,20",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet44": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/44",
+   "index": "11",
+   "lanes": "21,22,23,24",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet48": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/48",
+   "index": "12",
+   "lanes": "53,54,55,56",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet52": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/52",
+   "index": "13",
+   "lanes": "49,50,51,52",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet56": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/56",
+   "index": "14",
+   "lanes": "57,58,59,60",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet60": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/60",
+   "index": "15",
+   "lanes": "61,62,63,64",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet64": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/64",
+   "index": "16",
+   "lanes": "69,70,71,72",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet68": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/68",
+   "index": "17",
+   "lanes": "65,66,67,68",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet72": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/72",
+   "index": "18",
+   "lanes": "73,74,75,76",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet76": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/76",
+   "index": "19",
+   "lanes": "77,78,79,80",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet8": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/8",
+   "index": "2",
+   "lanes": "33,34,35,36",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet80": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/80",
+   "index": "20",
+   "lanes": "109,110,111,112",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet84": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/84",
+   "index": "21",
+   "lanes": "105,106,107,108",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet88": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/88",
+   "index": "22",
+   "lanes": "113,114,115,116",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet92": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/92",
+   "index": "23",
+   "lanes": "117,118,119,120",
+   "speed": "100000",
+   "subport": "0"
+  },
+  "PORT|Ethernet96": {
+   "admin_status": "up",
+   "alias": "fortyGigE0/96",
+   "index": "24",
+   "lanes": "125,126,127,128",
+   "speed": "100000",
+   "subport": "0"
+  }
+ }
+}
