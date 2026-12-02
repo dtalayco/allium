@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dtalayco/allium/poc/internal/discovery"
@@ -214,8 +215,38 @@ func TestUnknownDeviceAndInterface(t *testing.T) {
 	if got := res.Inconsistencies[0].RemoteChassisID; got != "aa:bb" {
 		t.Errorf("RemoteChassisID = %q, want aa:bb", got)
 	}
+	// The Mismatched detail names the other end's own problem.
+	for _, i := range res.Inconsistencies[2:] {
+		if !strings.Contains(i.Detail, "unknown-") {
+			t.Errorf("Mismatched detail %q does not say what is wrong with the other end", i.Detail)
+		}
+	}
 	if len(res.Topology.Links()) != 6 {
 		t.Errorf("%d Links, want 6", len(res.Topology.Links()))
+	}
+}
+
+func TestStaleChassisMap(t *testing.T) {
+	n := load(t)
+	// spine1 was recreated with a new chassis ID that the chassis map
+	// doesn't have yet, so leaf1 can't identify it. spine1 still
+	// identifies leaf1.
+	if err := n.SetNeighbor(ifc("leaf1", "Ethernet0"), driver.Neighbor{RemoteInterface: "Ethernet0", RemoteChassisID: "fe:19:00:00:00:01"}); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := discover(t, n)
+	if !res.Topology.HasLink(link(t, ifc("leaf1", "Ethernet0"), ifc("spine1", "Ethernet0"))) {
+		t.Error("Link lost to a stale chassis map")
+	}
+	if len(res.Topology.Links()) != 8 {
+		t.Errorf("%d Links, want 8", len(res.Topology.Links()))
+	}
+	checkInconsistencies(t, res, []brief{
+		{discovery.UnknownDevice, ifc("leaf1", "Ethernet0"), model.InterfaceID{Name: "Ethernet0"}},
+		{discovery.OneSided, ifc("spine1", "Ethernet0"), ifc("leaf1", "Ethernet0")},
+	})
+	if d := res.Inconsistencies[1].Detail; !strings.Contains(d, "fe:19:00:00:00:01") || !strings.Contains(d, "stale") {
+		t.Errorf("OneSided detail %q should name the chassis ID and a stale map", d)
 	}
 }
 

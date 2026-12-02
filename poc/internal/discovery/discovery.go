@@ -4,24 +4,29 @@
 //
 // A neighbor report is a claim by one end of a possible Link
 // (driver.Neighbor). Build decides which claims become Links and
-// reports the rest as Inconsistencies, which are a consistency signal
-// in their own right:
+// reports the rest as inconsistencies (type Inconsistency), which are
+// a consistency signal in their own right:
 //
 //   - Both ends name each other: a Link.
 //   - One end names the other, and the other reports no neighbor on
 //     that Interface, or did not report at all: a Link, with a
-//     OneSided Inconsistency. LLDP comes up a few seconds apart on the
+//     OneSided inconsistency. LLDP comes up a few seconds apart on the
 //     two ends, so this is normal briefly, and suspect if it lasts.
 //   - The ends disagree (x names y, but y names z, or y's own report
 //     is unusable for one of the reasons below): no Link between x
-//     and y, and a Mismatched Inconsistency.
-//   - Either end is oper down: no Link, and a Stale Inconsistency if
+//     and y, and a Mismatched inconsistency.
+//   - Either end is oper down: no Link, and a Stale inconsistency if
 //     LLDP still lists the neighbor. LLDP entries outlive a link going
 //     down by up to the LLDP TTL (about two minutes on SONiC), while
 //     oper state follows within a second.
 //   - The remote Device is not identified, or the remote Interface is
 //     not among the remote Device's Interfaces: no Link, and an
-//     UnknownDevice or UnknownInterface Inconsistency.
+//     UnknownDevice or UnknownInterface inconsistency.
+//   - x names y, and y names an unidentified Device on x's port name:
+//     a Link, with a OneSided inconsistency from x and an
+//     UnknownDevice one from y. This is what a stale chassis map looks
+//     like (a recreated switch has a new chassis ID until it is
+//     learned again), so the Link is kept, as for one-sided reports.
 package discovery
 
 import (
@@ -44,7 +49,7 @@ type Report struct {
 // Kind classifies an Inconsistency.
 type Kind string
 
-// Kinds of Inconsistency. See the package doc.
+// Kinds of inconsistency. See the package doc.
 const (
 	OneSided         Kind = "one-sided"
 	Mismatched       Kind = "mismatched"
@@ -94,6 +99,13 @@ type claim struct {
 	chassisID     string
 }
 
+// asideReport is a neighbor report that could not be a claim, and the
+// kind of inconsistency it was reported as.
+type asideReport struct {
+	kind Kind
+	claim
+}
+
 // Build builds Discovered State from reports, keyed by Device. A
 // Device with no Report (it was unreachable, for example) appears in
 // the result only as the far end of one-sided Links, and claims that
@@ -118,15 +130,19 @@ func Build(reports map[model.DeviceID]Report) (*Result, error) {
 
 	// Gather claims, setting aside reports that can't be a Link.
 	claims := map[model.InterfaceID]claim{} // by local end
-	// reported holds every Interface that reported a neighbor, usable
-	// as a claim or not, so that a claim naming it isn't taken as
-	// one-sided.
-	reported := map[model.InterfaceID]bool{}
+	// setAside holds the reports that could not be claims, by local
+	// end, with why, so that a claim naming one of those Interfaces
+	// isn't taken as one-sided.
+	setAside := map[model.InterfaceID]asideReport{}
 	report := func(kind Kind, c claim, detail string, args ...any) {
 		res.Inconsistencies = append(res.Inconsistencies, Inconsistency{
 			Kind: kind, Local: c.local, Remote: c.remote,
 			RemoteChassisID: c.chassisID, Detail: fmt.Sprintf(detail, args...),
 		})
+	}
+	aside := func(kind Kind, c claim, detail string, args ...any) {
+		report(kind, c, detail, args...)
+		setAside[c.local] = asideReport{kind: kind, claim: c}
 	}
 	for _, dev := range slices.Sorted(maps.Keys(reports)) {
 		for _, nb := range reports[dev].Neighbors {
@@ -135,21 +151,20 @@ func Build(reports map[model.DeviceID]Report) (*Result, error) {
 				remote:    nb.Remote(),
 				chassisID: nb.RemoteChassisID,
 			}
-			reported[c.local] = true
 			_, remoteReported := reports[c.remote.Device]
 			switch {
 			case !known[c.local]:
-				report(UnknownInterface, c, "neighbor reported on %s, which %s does not list", c.local.Name, dev)
+				aside(UnknownInterface, c, "neighbor reported on %s, which %s does not list", c.local.Name, dev)
 			case oper[c.local] == model.OperDown:
-				report(Stale, c, "LLDP still lists a neighbor, but %s is oper down", c.local)
+				aside(Stale, c, "LLDP still lists a neighbor, but %s is oper down", c.local)
 			case c.remote.Device == "":
-				report(UnknownDevice, c, "neighbor is not a managed Device")
+				aside(UnknownDevice, c, "neighbor is not a managed Device")
 			case remoteReported && !known[c.remote]:
-				report(UnknownInterface, c, "%s does not list %s", c.remote.Device, c.remote.Name)
+				aside(UnknownInterface, c, "%s does not list %s", c.remote.Device, c.remote.Name)
 			case remoteReported && oper[c.remote] == model.OperDown:
-				report(Stale, c, "LLDP still lists a neighbor, but %s is oper down", c.remote)
+				aside(Stale, c, "LLDP still lists a neighbor, but %s is oper down", c.remote)
 			case c.local == c.remote:
-				report(Mismatched, c, "Interface names itself as its neighbor")
+				aside(Mismatched, c, "Interface names itself as its neighbor")
 			default:
 				claims[c.local] = c
 			}
@@ -171,8 +186,17 @@ func Build(reports map[model.DeviceID]Report) (*Result, error) {
 			}
 		case ok:
 			report(Mismatched, c, "%s names %s as its neighbor", c.remote, back.remote)
-		case reported[c.remote]:
-			report(Mismatched, c, "%s reports a different neighbor, which is not usable", c.remote)
+		case setAside[c.remote].kind == UnknownDevice && setAside[c.remote].remote.Name == c.local.Name:
+			// The remote end names an unidentified Device on the right
+			// port: most likely this Device, with a chassis ID the
+			// chassis map doesn't have yet. Keep the Link.
+			back := setAside[c.remote]
+			report(OneSided, c, "%s names an unidentified Device (chassis %q) on %s; the chassis map may be stale",
+				c.remote, back.chassisID, c.local.Name)
+			oneSided = append(oneSided, c)
+		case setAside[c.remote].kind != "":
+			back := setAside[c.remote]
+			report(Mismatched, c, "%s's own report is %s: it names %s", c.remote, back.kind, back.remote)
 		case !remoteReported:
 			report(OneSided, c, "%s did not report", c.remote.Device)
 			oneSided = append(oneSided, c)
