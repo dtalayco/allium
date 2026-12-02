@@ -44,7 +44,7 @@ rm -rf "$bin"
 mkdir -p "$bin"
 
 # Packages with lab tests. Add a package here when it gains one.
-pkgs="./internal/driver/sonic"
+pkgs="./internal/driver/sonic ./internal/discovery"
 
 cd "$here/.."
 for pkg in $pkgs; do
