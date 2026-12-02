@@ -18,17 +18,9 @@ import (
 // ("leaf1=172.18.0.8:6380 leaf2=..."), set by lab/lab-test.sh, which
 // runs it in a container on the lab network (make lab-test).
 func TestLab(t *testing.T) {
-	spec := os.Getenv("ALLIUM_LAB_SWITCHES")
-	if spec == "" {
-		t.Skip("ALLIUM_LAB_SWITCHES not set; run 'make lab-test' with the lab up")
-	}
-	for _, entry := range strings.Fields(spec) {
-		name, addr, ok := strings.Cut(entry, "=")
-		if !ok {
-			t.Fatalf("bad ALLIUM_LAB_SWITCHES entry %q", entry)
-		}
-		cfg := sonic.Config{Device: model.DeviceID(name), Addr: addr}
-		t.Run(name, func(t *testing.T) {
+	for _, cfg := range labSwitches(t) {
+		addr := cfg.Addr
+		t.Run(string(cfg.Device), func(t *testing.T) {
 			t.Run("Interfaces", func(t *testing.T) { checkLabInterfaces(t, cfg) })
 			drivertest.Run(t, drivertest.Target{
 				Unsupported: unsupported,
@@ -45,6 +37,25 @@ func TestLab(t *testing.T) {
 			})
 		})
 	}
+}
+
+// labSwitches returns a Config for each switch in
+// ALLIUM_LAB_SWITCHES, or skips t if it is not set.
+func labSwitches(t *testing.T) []sonic.Config {
+	t.Helper()
+	spec := os.Getenv("ALLIUM_LAB_SWITCHES")
+	if spec == "" {
+		t.Skip("ALLIUM_LAB_SWITCHES not set; run 'make lab-test' with the lab up")
+	}
+	var cfgs []sonic.Config
+	for _, entry := range strings.Fields(spec) {
+		name, addr, ok := strings.Cut(entry, "=")
+		if !ok {
+			t.Fatalf("bad ALLIUM_LAB_SWITCHES entry %q", entry)
+		}
+		cfgs = append(cfgs, sonic.Config{Device: model.DeviceID(name), Addr: addr})
+	}
+	return cfgs
 }
 
 // checkLabInterfaces checks that the Driver lists every front-panel

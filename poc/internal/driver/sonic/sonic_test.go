@@ -14,7 +14,8 @@ import (
 	"github.com/dtalayco/allium/poc/internal/redis/redistest"
 )
 
-// leaf1.json is recorded from the lab by testdata/record.sh. leaf1 is
+// leaf1.json is recorded from the lab by testdata/record.sh, as are
+// spine1.json and spine2.json. leaf1 is
 // cabled on Ethernet0 (spine1), Ethernet4 (spine2) and Ethernet8
 // (host1); its other 29 ports are admin up and oper down.
 const leaf1 = "testdata/leaf1.json"
@@ -166,7 +167,15 @@ func TestErrors(t *testing.T) {
 			s.FailCommand(cmd)
 			_, err := d.Interfaces(ctx)
 			if err == nil || errors.Is(err, driver.ErrUnreachable) {
-				t.Errorf("%s fails: err = %v, want a non-Unreachable error", cmd, err)
+				t.Errorf("Interfaces, %s fails: err = %v, want a non-Unreachable error", cmd, err)
+			}
+			_, err = d.Neighbors(ctx)
+			if err == nil || errors.Is(err, driver.ErrUnreachable) {
+				t.Errorf("Neighbors, %s fails: err = %v, want a non-Unreachable error", cmd, err)
+			}
+			_, err = d.ChassisID(ctx)
+			if cmd == "HGETALL" && (err == nil || errors.Is(err, driver.ErrUnreachable)) {
+				t.Errorf("ChassisID, %s fails: err = %v, want a non-Unreachable error", cmd, err)
 			}
 		}
 	})
@@ -214,9 +223,9 @@ func TestErrors(t *testing.T) {
 	})
 }
 
-// unsupported lists the Driver methods not implemented yet. #18
-// removes Neighbors and #19 removes Counters.
-var unsupported = []string{"Neighbors", "Counters"}
+// unsupported lists the Driver methods not implemented yet. #19
+// removes Counters.
+var unsupported = []string{"Counters"}
 
 func TestConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Target{

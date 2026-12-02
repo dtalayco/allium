@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Run the lab integration tests (TestLab*) against a running lab.
+# They get the switch addresses and the lab's topology.yml.
 #
 # The switches are reachable only from the lab's Docker network, so
 # this builds the test binaries for Linux and runs them in a
@@ -57,6 +58,8 @@ for pkg in $pkgs; do
 	echo "== $pkg"
 	docker run --rm --network "$(lab_network)" \
 		-e ALLIUM_LAB_SWITCHES="${switches# }" \
+		-e ALLIUM_LAB_TOPOLOGY=/lab/topology.yml \
+		-v "$lab_dir/topology.yml:/lab/topology.yml:ro" \
 		-v "$bin:/tests:ro" -w "/src/$pkg" -v "$PWD:/src:ro" \
 		"$image" "/tests/$name.test" -test.run '^TestLab' -test.v || status=1
 done

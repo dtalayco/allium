@@ -8,8 +8,13 @@
 // package so it can change (to SSH or gNMI) without touching the
 // core. The keys it reads are listed in that note (assumption A4).
 //
-// So far the Driver implements Interfaces. Neighbors and Counters
-// return errors wrapping errors.ErrUnsupported.
+// LLDP neighbors are identified by chassis ID. LLDP's system name is
+// not usable in the lab, where it is a random container ID, so a
+// ChassisMap shared by all SONiC Drivers maps chassis IDs to
+// DeviceIDs. LearnChassis fills it.
+//
+// So far the Driver implements Interfaces and Neighbors. Counters
+// returns an error wrapping errors.ErrUnsupported.
 package sonic
 
 import (
@@ -57,6 +62,11 @@ type Config struct {
 	// returns an error wrapping driver.ErrUnreachable. Zero means
 	// DefaultTimeout.
 	Timeout time.Duration
+
+	// Chassis maps LLDP chassis IDs to DeviceIDs, to identify
+	// neighbors. It is usually shared by all SONiC Drivers and filled
+	// by LearnChassis. If nil, every neighbor's RemoteDevice is empty.
+	Chassis *ChassisMap
 }
 
 // Driver is a driver.Driver for one SONiC switch.
@@ -66,6 +76,7 @@ type Driver struct {
 	dbs     DBs
 	timeout time.Duration
 	client  *redis.Client
+	chassis *ChassisMap
 	closed  atomic.Bool
 }
 
@@ -93,6 +104,7 @@ func New(cfg Config) (*Driver, error) {
 		dbs:     cfg.DBs,
 		timeout: cfg.Timeout,
 		client:  redis.New(cfg.Addr),
+		chassis: cfg.Chassis,
 	}, nil
 }
 
@@ -250,12 +262,6 @@ func state(s string) string {
 		return s
 	}
 	return ""
-}
-
-// Neighbors is not implemented yet. It returns an error wrapping
-// errors.ErrUnsupported.
-func (d *Driver) Neighbors(ctx context.Context) ([]driver.Neighbor, error) {
-	return nil, d.unsupported(ctx, "neighbors")
 }
 
 // Counters is not implemented yet. It returns an error wrapping

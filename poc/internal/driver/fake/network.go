@@ -235,16 +235,24 @@ func (n *Network) AddCounters(i model.InterfaceID, delta model.Counters) error {
 
 // SetNeighbor makes Interface i report nb over LLDP, whatever the
 // cabling and oper state. nb.LocalInterface is set to i's name. The
-// remote end must be a valid InterfaceID, so that a mistake in a test
-// fails loudly, but it need not exist in the Network.
+// remote end need not exist in the Network, but it must be a valid
+// InterfaceID, so that a mistake in a test fails loudly. The one
+// exception is an empty RemoteDevice, which reports a neighbor the
+// Driver cannot identify; RemoteInterface must still be set.
 func (n *Network) SetNeighbor(i model.InterfaceID, nb driver.Neighbor) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if _, err := n.lookup(i); err != nil {
 		return fmt.Errorf("setting neighbor: %w", err)
 	}
-	if err := nb.Remote().Validate(); err != nil {
-		return fmt.Errorf("setting neighbor of %s: %w", i, err)
+	// An empty RemoteDevice is allowed: it is how a Driver reports a
+	// neighbor it cannot identify.
+	if nb.RemoteDevice != "" {
+		if err := nb.Remote().Validate(); err != nil {
+			return fmt.Errorf("setting neighbor of %s: %w", i, err)
+		}
+	} else if nb.RemoteInterface == "" {
+		return fmt.Errorf("setting neighbor of %s: empty remote Interface", i)
 	}
 	nb.LocalInterface = i.Name
 	n.overrides[i] = neighborOverride{report: &nb}

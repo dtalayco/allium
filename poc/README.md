@@ -54,7 +54,7 @@ Clean up with `make lab-down`.
 | Milestone | State |
 |---|---|
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
-| M1: Read the network | In progress. The SONiC Driver lists Interfaces (#7); LLDP neighbors (#18) are next. Not started: LLDP topology (#8), intended topology and diff (#9), API (#10). |
+| M1: Read the network | In progress. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18). Not started: LLDP topology (#8), intended topology and diff (#9), API (#10). |
 | M2–M5 | Not started. SONiC Driver counters are #19. |
 
 The `allium` binary does nothing useful yet: it prints its version and
