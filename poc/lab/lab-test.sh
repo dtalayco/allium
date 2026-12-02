@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the lab integration tests (TestLab*) against a running lab.
-# They get the switch addresses and the lab's topology.yml.
+# They get the switch addresses, the lab's topology.yml and the
+# webmesh API, which some tests use to flap Links.
 #
 # The switches are reachable only from the lab's Docker network, so
 # this builds the test binaries for Linux and runs them in a
@@ -44,7 +45,7 @@ rm -rf "$bin"
 mkdir -p "$bin"
 
 # Packages with lab tests. Add a package here when it gains one.
-pkgs="./internal/driver/sonic ./internal/discovery"
+pkgs="./internal/driver/sonic ./internal/discovery ./internal/intent"
 
 cd "$here/.."
 for pkg in $pkgs; do
@@ -59,6 +60,7 @@ for pkg in $pkgs; do
 	docker run --rm --network "$(lab_network)" \
 		-e ALLIUM_LAB_SWITCHES="${switches# }" \
 		-e ALLIUM_LAB_TOPOLOGY=/lab/topology.yml \
+		-e ALLIUM_LAB_WEBMESH=http://webmesh:9090 \
 		-v "$lab_dir/topology.yml:/lab/topology.yml:ro" \
 		-v "$bin:/tests:ro" -w "/src/$pkg" -v "$PWD:/src:ro" \
 		"$image" "/tests/$name.test" -test.run '^TestLab' -test.v || status=1

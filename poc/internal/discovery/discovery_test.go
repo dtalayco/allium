@@ -100,6 +100,16 @@ func TestAllConsistent(t *testing.T) {
 	if !res.Topology.HasInterface(ifc("leaf1", "Ethernet8")) {
 		t.Error("uncabled leaf1:Ethernet8 missing")
 	}
+	// Operational State comes from the same reports.
+	if got := len(res.Operational.Interfaces()); got != 20 {
+		t.Errorf("Operational has %d Interfaces, want 20", got)
+	}
+	if s, _ := res.Operational.Interface(ifc("leaf1", "Ethernet0")); s.Oper != model.OperUp || s.Admin != model.AdminUp || s.SpeedBps != 100_000_000_000 {
+		t.Errorf("leaf1:Ethernet0 state = %+v", s)
+	}
+	if s, _ := res.Operational.Interface(ifc("leaf1", "Ethernet8")); s.Oper != model.OperDown {
+		t.Errorf("uncabled leaf1:Ethernet8 state = %+v, want oper down", s)
+	}
 }
 
 func TestOneSided(t *testing.T) {

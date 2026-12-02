@@ -91,6 +91,10 @@ type Result struct {
 
 	// Inconsistencies are sorted by Local, then Kind.
 	Inconsistencies []Inconsistency
+
+	// Operational holds each reported Interface's admin state, oper
+	// state and speed. Counters are not collected here.
+	Operational *model.Operational
 }
 
 // claim is one neighbor report that names a managed Device.
@@ -111,7 +115,7 @@ type asideReport struct {
 // the result only as the far end of one-sided Links, and claims that
 // name it are one-sided.
 func Build(reports map[model.DeviceID]Report) (*Result, error) {
-	res := &Result{Topology: model.NewTopology()}
+	res := &Result{Topology: model.NewTopology(), Operational: model.NewOperational()}
 	oper := map[model.InterfaceID]model.OperState{}
 	known := map[model.InterfaceID]bool{}
 	for _, dev := range slices.Sorted(maps.Keys(reports)) {
@@ -125,6 +129,11 @@ func Build(reports map[model.DeviceID]Report) (*Result, error) {
 			}
 			oper[id] = f.Oper
 			known[id] = true
+			if err := res.Operational.Set(id, model.InterfaceState{
+				Admin: f.Admin, Oper: f.Oper, SpeedBps: f.SpeedBps,
+			}); err != nil {
+				return nil, fmt.Errorf("discovery: %w", err)
+			}
 		}
 	}
 

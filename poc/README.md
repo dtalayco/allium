@@ -54,7 +54,7 @@ Clean up with `make lab-down`.
 | Milestone | State |
 |---|---|
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
-| M1: Read the network | In progress. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), and discovery builds Links from them (#8). Not started: intended topology and diff (#9), API (#10). |
+| M1: Read the network | In progress. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), and they are compared with the Intended topology from `topology.yml` (#9). Not started: API (#10). |
 | M2–M5 | Not started. SONiC Driver counters are #19. |
 
 The `allium` binary does nothing useful yet: it prints its version and
@@ -71,6 +71,7 @@ waits for a signal.
 | `internal/driver/sonic` | SONiC Driver (Redis), with recorded test data |
 | `internal/driver/drivertest` | Conformance suite every Driver's tests run |
 | `internal/discovery` | Discovered State: Links from LLDP, and inconsistent reports |
+| `internal/intent` | Intended State from sonic-lab's `topology.yml`, and the diff against Discovered State |
 | `internal/labtest` | Helpers for tests against the live lab |
 | `internal/redis` | Minimal Redis client, and an in-memory test server |
 | `lab/` | Scripts that wrap sonic-lab (`make lab-up`, `make lab-down`, `make lab-test`) |
