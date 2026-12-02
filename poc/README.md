@@ -19,8 +19,16 @@ make lab-up
 All `make` commands in this README run from `poc/`, where the
 Makefile is.
 
-In about a minute, the lab containers will come up. The controller
-instance is a WIP at this time.
+In about a minute, the lab containers will come up. Then run the
+controller against the lab:
+
+```sh
+make lab-run
+curl -s localhost:8080/api/v1/diff
+```
+
+The API is described in `docs/api.md`. Stop the controller with
+Ctrl-C.
 
 Clean up with `make lab-down`.
 
@@ -54,17 +62,21 @@ Clean up with `make lab-down`.
 | Milestone | State |
 |---|---|
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
-| M1: Read the network | In progress. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), and they are compared with the Intended topology from `topology.yml` (#9). Not started: API (#10). |
+| M1: Read the network | Implemented, lessons not yet written up (#25). The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), they are compared with the Intended topology from `topology.yml` (#9), and the API serves the result (#10). |
 | M2–M5 | Not started. SONiC Driver counters are #19. |
 
-The `allium` binary does nothing useful yet: it prints its version and
-waits for a signal.
+The `allium` binary polls the switches, builds Discovered State,
+compares it with intent and serves it over the API. There are no
+counters or UI yet.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `cmd/allium` | Controller binary |
+| `docs/api.md` | Northbound API reference |
+| `internal/api` | Northbound HTTP/JSON API |
+| `internal/poller` | Periodic poll: discovery and diff, published as a snapshot |
 | `internal/model` | Core model, with no SONiC-specific code |
 | `internal/driver` | Driver interface |
 | `internal/driver/fake` | Fake Driver and YAML test fixtures |
@@ -74,7 +86,7 @@ waits for a signal.
 | `internal/intent` | Intended State from sonic-lab's `topology.yml`, and the diff against Discovered State |
 | `internal/labtest` | Helpers for tests against the live lab |
 | `internal/redis` | Minimal Redis client, and an in-memory test server |
-| `lab/` | Scripts that wrap sonic-lab (`make lab-up`, `make lab-down`, `make lab-test`) |
+| `lab/` | Scripts that wrap sonic-lab (`make lab-up`, `make lab-down`, `make lab-test`, `make lab-run`) |
 
 ## Dependencies
 
@@ -136,6 +148,12 @@ It takes about 40 seconds and is safe to re-run on a running lab.
 `make lab-test` runs the integration tests (`TestLab*`) against the
 running lab. It builds the test binaries for Linux and runs them in a
 container on the lab network.
+
+`make lab-run` runs the controller against the running lab, the same
+way. The lab's `topology.yml` is the Intended topology, and the API
+is published at `http://localhost:8080` (`ALLIUM_API_PORT` changes
+the port). Pass controller flags with
+`./lab/lab-run.sh -poll 2s`.
 
 Settings, all optional:
 
