@@ -64,18 +64,24 @@ func (c *ChassisMap) Lookup(id string) (model.DeviceID, bool) {
 }
 
 // LearnChassis reads each Driver's chassis ID and records it in m.
-// It tries every Driver, and returns the errors of those that failed,
-// joined. Call it again when a Device reconnects; see ChassisMap.
+// It reads them in parallel, so an unreachable Device delays it by
+// one timeout at most. It tries every Driver, and returns the errors
+// of those that failed, joined in the order of drivers. Call it again
+// when a Device reconnects; see ChassisMap.
 func LearnChassis(ctx context.Context, m *ChassisMap, drivers ...*Driver) error {
-	var errs []error
-	for _, d := range drivers {
-		id, err := d.ChassisID(ctx)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		m.Set(id, d.Device())
+	errs := make([]error, len(drivers))
+	var wg sync.WaitGroup
+	for i, d := range drivers {
+		wg.Go(func() {
+			id, err := d.ChassisID(ctx)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			m.Set(id, d.Device())
+		})
 	}
+	wg.Wait()
 	return errors.Join(errs...)
 }
 

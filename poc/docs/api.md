@@ -187,7 +187,7 @@ following:
 | `speed_bps` | Speed in bits per second, 0 if unknown |
 | `peer` | Far end of the Interface's discovered Link, if any |
 | `intended_peer` | Far end of its Intended Link, if any |
-| `inconsistencies` | Those from this Device's own neighbor reports |
+| `inconsistencies` | Those with an end on this Device: its own neighbor reports, and its neighbors' reports that name it |
 | `discrepancies` | Those with an end on this Device |
 
 Names sort lexically, so `Ethernet12` comes before `Ethernet4`.

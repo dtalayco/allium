@@ -162,6 +162,16 @@ func TestDevicesUnreachable(t *testing.T) {
 			t.Errorf("leaf1 %+v, want unknown state and a peer", f)
 		}
 	}
+	// The spines' one-sided reports name leaf1, so they are leaf1's
+	// too.
+	if len(dev.Inconsistencies) != 2 {
+		t.Fatalf("leaf1 Inconsistencies = %+v, want the 2 one-sided reports naming it", dev.Inconsistencies)
+	}
+	for _, inc := range dev.Inconsistencies {
+		if inc.Kind != discovery.OneSided || inc.Remote.Device != "leaf1" {
+			t.Errorf("Inconsistency %+v, want one-sided naming leaf1", inc)
+		}
+	}
 }
 
 func TestDevice(t *testing.T) {
@@ -223,9 +233,14 @@ func TestDeviceInconsistencies(t *testing.T) {
 		resp.Inconsistencies[0].Local != ifc("spine2", "Ethernet0") {
 		t.Errorf("spine2 Inconsistencies = %+v, want one-sided on spine2:Ethernet0", resp.Inconsistencies)
 	}
+	// leaf1 is the remote end of spine2's report, so it sees it too.
 	getJSON(t, p, "/api/v1/devices/leaf1", &resp)
+	if len(resp.Inconsistencies) != 1 || resp.Inconsistencies[0].Remote != ifc("leaf1", "Ethernet4") {
+		t.Errorf("leaf1 Inconsistencies = %+v, want spine2's one-sided report naming leaf1:Ethernet4", resp.Inconsistencies)
+	}
+	getJSON(t, p, "/api/v1/devices/spine1", &resp)
 	if len(resp.Inconsistencies) != 0 {
-		t.Errorf("leaf1 Inconsistencies = %+v, want none (the report is spine2's)", resp.Inconsistencies)
+		t.Errorf("spine1 Inconsistencies = %+v, want none", resp.Inconsistencies)
 	}
 }
 

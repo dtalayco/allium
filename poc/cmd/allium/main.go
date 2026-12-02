@@ -118,8 +118,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		Drivers:  drivers,
 		Intended: intended,
 		Interval: *interval,
-		Prepare:  func(ctx context.Context) error { return learnChassis(ctx, chassis, sonics) },
-		Logger:   logger,
+		// The controller cannot tell when a switch has been recreated
+		// with a new chassis ID, so it re-learns them on every pass.
+		Prepare: func(ctx context.Context) error { return sonic.LearnChassis(ctx, chassis, sonics...) },
+		Logger:  logger,
 	})
 
 	ln, err := net.Listen("tcp", *listen)
@@ -176,18 +178,4 @@ func parseSwitches(spec string) ([]sonic.Config, error) {
 		cfgs = append(cfgs, sonic.Config{Device: model.DeviceID(name), Addr: addr})
 	}
 	return cfgs, nil
-}
-
-// learnChassis re-learns every switch's chassis ID, in parallel so
-// that one unreachable switch delays the pass by one timeout at most.
-// It runs on every pass, since the controller cannot tell when a
-// switch has been recreated with a new chassis ID.
-func learnChassis(ctx context.Context, m *sonic.ChassisMap, drivers []*sonic.Driver) error {
-	errs := make([]error, len(drivers))
-	var wg sync.WaitGroup
-	for i, d := range drivers {
-		wg.Go(func() { errs[i] = sonic.LearnChassis(ctx, m, d) })
-	}
-	wg.Wait()
-	return errors.Join(errs...)
 }

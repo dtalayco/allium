@@ -104,7 +104,9 @@ type DeviceResponse struct {
 	DeviceSummary
 	Interfaces []Interface `json:"interfaces"`
 
-	// Inconsistencies are those reported by this Device's Interfaces.
+	// Inconsistencies are those with an end on this Device: its own
+	// neighbor reports, and its neighbors' reports that name it. The
+	// latter are all there is for a Device that is not reachable.
 	Inconsistencies []discovery.Inconsistency `json:"inconsistencies"`
 
 	// Discrepancies are those with an end on this Device.
@@ -220,7 +222,7 @@ func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Sna
 		}
 	}
 	for _, inc := range res.Inconsistencies {
-		if inc.Local.Device == id {
+		if inc.Local.Device == id || inc.Remote.Device == id {
 			resp.Inconsistencies = append(resp.Inconsistencies, inc)
 		}
 	}
