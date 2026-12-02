@@ -4,19 +4,24 @@
 //
 //   - ALLIUM_LAB_SWITCHES: "leaf1=172.18.0.8:6380 leaf2=..."
 //   - ALLIUM_LAB_TOPOLOGY: path to the lab's topology.yml
+//   - ALLIUM_LAB_WEBMESH: the webmesh API's base URL
 //
 // Without them, the helpers skip the test, so lab tests are skipped
 // by go test ./....
 package labtest
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/dtalayco/allium/poc/internal/driver/sonic"
+	"github.com/dtalayco/allium/poc/internal/intent"
 	"github.com/dtalayco/allium/poc/internal/model"
 )
 
@@ -39,59 +44,63 @@ func Switches(t *testing.T) []sonic.Config {
 	return cfgs
 }
 
-// SwitchLinks returns the lab's switch-to-switch Links from its
-// topology.yml, or skips t. Host Links are left out, because hosts do
-// not run LLDP. In topology.yml a switch endpoint is
-// "<switch>-linux".
-//
-// This is a minimal reader for tests. Loading topology.yml as Intended
-// State is #9.
-func SwitchLinks(t *testing.T) []model.Link {
+// Lab returns the lab's topology.yml as Intended State, or skips t.
+func Lab(t *testing.T) *intent.SonicLab {
 	t.Helper()
 	path := os.Getenv("ALLIUM_LAB_TOPOLOGY")
 	if path == "" {
 		t.Skip("ALLIUM_LAB_TOPOLOGY not set; run 'make lab-test' with the lab up")
 	}
-	b, err := os.ReadFile(path)
+	lab, err := intent.LoadSonicLab(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var topo struct {
-		Topology struct {
-			Switches map[string]any `yaml:"switches"`
-			Links    []struct {
-				Endpoints []struct {
-					Device string `yaml:"device"`
-					Port   string `yaml:"port"`
-				} `yaml:"endpoints"`
-			} `yaml:"links"`
-		} `yaml:"topology"`
-	}
-	if err := yaml.Unmarshal(b, &topo); err != nil {
-		t.Fatalf("parsing %s: %v", path, err)
-	}
+	return lab
+}
+
+// SwitchLinks returns the lab's switch-to-switch Links, sorted, or
+// skips t. Host Links are left out, because hosts do not run LLDP.
+func SwitchLinks(t *testing.T) []model.Link {
+	t.Helper()
+	lab := Lab(t)
 	var links []model.Link
-	for _, l := range topo.Topology.Links {
-		if len(l.Endpoints) != 2 {
-			t.Fatalf("%s: link with %d endpoints", path, len(l.Endpoints))
+	for _, l := range lab.Topology.Links() {
+		if slices.Contains(lab.Switches, l.A().Device) && slices.Contains(lab.Switches, l.B().Device) {
+			links = append(links, l)
 		}
-		var ends [2]model.InterfaceID
-		ok := true
-		for i, e := range l.Endpoints {
-			name := strings.TrimSuffix(e.Device, "-linux")
-			if _, isSwitch := topo.Topology.Switches[name]; !isSwitch {
-				ok = false
-			}
-			ends[i] = model.InterfaceID{Device: model.DeviceID(name), Name: e.Port}
-		}
-		if !ok {
-			continue
-		}
-		link, err := model.NewLink(ends[0], ends[1])
-		if err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-		links = append(links, link)
 	}
 	return links
+}
+
+// SetLinkUp brings a lab Link up or down through the webmesh API at
+// ALLIUM_LAB_WEBMESH, or skips t if that is not set.
+//
+// Webmesh names a Link "<a>-linux:<port><-><b>-linux:<port>", with the
+// ends in topology.yml order, so both orders are tried.
+func SetLinkUp(t *testing.T, l model.Link, up bool) {
+	t.Helper()
+	base := os.Getenv("ALLIUM_LAB_WEBMESH")
+	if base == "" {
+		t.Skip("ALLIUM_LAB_WEBMESH not set; run 'make lab-test' with the lab up")
+	}
+	state := "down"
+	if up {
+		state = "up"
+	}
+	name := func(i model.InterfaceID) string { return fmt.Sprintf("%s-linux:%s", i.Device, i.Name) }
+	var last string
+	for _, id := range []string{name(l.A()) + "<->" + name(l.B()), name(l.B()) + "<->" + name(l.A())} {
+		u := fmt.Sprintf("%s/v1/links/%s/%s", base, url.PathEscape(id), state)
+		resp, err := http.Post(u, "", nil)
+		if err != nil {
+			t.Fatalf("webmesh: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return
+		}
+		last = fmt.Sprintf("%s: %s %s", u, resp.Status, body)
+	}
+	t.Fatalf("webmesh did not set %s %s: %s", l, state, last)
 }
