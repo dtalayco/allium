@@ -15,7 +15,8 @@ HTTP/JSON API:
   within about 30 s, once LLDP is up.
 * A flapped Link shows as `down` on the next pass, and clears on the
   first pass after it returns.
-* A paused switch shows as unreachable within about 12 s.
+* A paused switch shows as unreachable within about 12 s, with 2 s
+  polling.
 
 These are the main lessons:
 
@@ -228,6 +229,18 @@ Two assumptions are added to the table in `m0-sonic-access.md`:
 * **P-17 (Language).** Go fitted the work. The standard library
   covered HTTP, JSON and concurrency, and the only dependency is a
   YAML parser.
+* **P-22 (Capability schema).** The Driver needed only a small, fixed
+  set of Interface attributes for M1:
+  * admin state;
+  * oper state;
+  * speed;
+  * LLDP neighbors.
+
+  The conformance suite's `Unsupported` list shows which methods a
+  Driver can't provide yet. That is a small first version of "can
+  this Driver report what a check needs", and it fits the P-22
+  leaning of a schema that starts minimal and grows from need. M2's
+  counters will be the next data point.
 * **P-27 draft (#17).** A6 and A7 above. A6 is benign. A7 shows how
   an LLDP field's meaning can depend on unrelated configuration.
 
