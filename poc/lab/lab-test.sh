@@ -5,9 +5,9 @@
 #
 # The switches are reachable only from the lab's Docker network, so
 # this builds the test binaries for Linux and runs them in a
-# container on that network. Bring the lab up first (make lab-up).
+# container on that network. Bring the lab up first (make topo-up).
 #
-# Environment: as for lab-up.sh (SONIC_LAB, ALLIUM_LAB_NAME,
+# Environment: as for topo-up.sh (SONIC_LAB, ALLIUM_LAB_NAME,
 # REDIS_FWD_PORT).
 set -euo pipefail
 

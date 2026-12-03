@@ -6,12 +6,12 @@
 # manages; see "Assumptions about managed switches" in
 # doc/poc-notes/m0-sonic-access.md before adding to it.
 #
-# lab-up.sh mounts this script into every sonic-<switch> container at
+# topo-up.sh mounts this script into every sonic-<switch> container at
 # /allium/switch-init.sh and runs it in the background from the
 # container's entrypoint, before sonic-lab's own sonic_entry.sh. It
 # therefore runs on every boot, including container restarts.
 #
-# Environment (set by lab-up.sh):
+# Environment (set by topo-up.sh):
 #   COUNTER_POLL_MS   port counter poll interval in ms (default 1000)
 #   REDIS_FWD_PORT    TCP port for the Redis forwarder (default 6380)
 set -u

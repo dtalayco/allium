@@ -33,7 +33,7 @@ Without `-topology`, nothing is compared with intent: `/diff` has
 `"intended": false` and no discrepancies, and no Link is marked
 intended.
 
-Against the lab, `make lab-run` does this in a container on the lab
+Against the lab, `make controller-up` does this in a container on the lab
 network and publishes the API at `http://localhost:8080`.
 
 ## Conventions

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tear down the lab started by lab-up.sh. The generated lab directory
-# under $SONIC_LAB is left in place; lab-up.sh regenerates it.
+# Tear down the lab started by topo-up.sh. The generated lab directory
+# under $SONIC_LAB is left in place; topo-up.sh regenerates it.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

@@ -3,7 +3,7 @@
 # as JSON for unit tests: {"<db number>": {"<key>": {field: value}}}.
 #
 # Usage: record.sh <switch> > <switch>.json   (e.g. record.sh leaf1)
-# Run with the lab up (make lab-up). Add a pattern below when the
+# Run with the lab up (make topo-up). Add a pattern below when the
 # Driver starts reading a new table.
 set -euo pipefail
 

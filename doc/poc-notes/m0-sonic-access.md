@@ -23,8 +23,8 @@ switches" below.
 Changes worth making in sonic-lab are listed at the end. They are
 for the human to take upstream.
 
-The lab comes up with `make lab-up` and goes down with
-`make lab-down`, both run from `poc/` with `SONIC_LAB` set. Bringing
+The lab comes up with `make topo-up` and goes down with
+`make topo-down`, both run from `poc/` with `SONIC_LAB` set. Bringing
 it up takes about 40 s on this machine. That includes host
 addressing, which waits for every switch's ready marker.
 
@@ -45,7 +45,7 @@ Each switch is a pair of containers. `sonic-<sw>` runs SONiC and uses
 
 * **From a container on the lab network: reachable.** This is how the
   controller should run against the lab: as a container attached to
-  `allium-lab_default`. `lab-up.sh` prints each switch's management IP.
+  `allium-lab_default`. `topo-up.sh` prints each switch's management IP.
   IPs change on every bring-up, so the controller must be configured
   from `docker inspect` (see `switch_mgmt_ip` in `poc/lab/lab-env.sh`)
   rather than from fixed addresses.
@@ -271,7 +271,7 @@ feature request, not a configuration change.
 ## How the POC changes the switches
 
 Everything the POC changes on a switch is in one file,
-`poc/lab/switch-init.sh`. `lab-up.sh` writes a
+`poc/lab/switch-init.sh`. `topo-up.sh` writes a
 `docker-compose.override.yml` into the generated lab directory, and
 Docker Compose reads it automatically. The override does three things
 for each `sonic-<switch>` service:
@@ -286,7 +286,7 @@ The script waits for sonic-lab's ready marker, then applies the
 changes. Removing the marker first means a marker from an earlier
 boot can't be mistaken for this one. sonic-lab's own files are not
 modified. Because the script runs from the entrypoint, a restarted
-switch re-initializes without `make lab-up`:
+switch re-initializes without `make topo-up`:
 
 ```
 $ docker restart sonic-leaf2
@@ -350,9 +350,9 @@ in #17.
 * **One lab per machine.** tgen uses fixed container names
   (`sonic-leaf1`, `webmesh`, ...) and a fixed host port (8092). A
   stopped container from any other sonic-lab lab blocks bring-up.
-  `lab-up.sh` checks for this and names the conflicting containers.
+  `topo-up.sh` checks for this and names the conflicting containers.
 * **tgen output must sit inside the sonic-lab checkout** (compose
-  uses `context: ..`). `lab-up.sh` generates into
+  uses `context: ..`). `topo-up.sh` generates into
   `$SONIC_LAB/allium-lab/`, which leaves an untracked directory
   there.
 * **Host interface names differ between files.** `topology.yml` lists

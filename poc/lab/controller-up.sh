@@ -6,9 +6,9 @@
 #
 # The switches are reachable only from the lab's Docker network, so
 # this builds the controller for Linux and runs it in a container on
-# that network. Bring the lab up first (make lab-up).
+# that network. Bring the lab up first (make topo-up).
 #
-# Environment: as for lab-up.sh (SONIC_LAB, ALLIUM_LAB_NAME,
+# Environment: as for topo-up.sh (SONIC_LAB, ALLIUM_LAB_NAME,
 # REDIS_FWD_PORT), and ALLIUM_API_PORT. Extra arguments are passed to
 # the controller, for example -poll 2s.
 set -euo pipefail
@@ -26,7 +26,7 @@ arch=$(docker_arch)
 
 # Under poc/ rather than $TMPDIR: Colima shares only the home
 # directory with its VM.
-bin="$here/../bin/lab-run"
+bin="$here/../bin/controller"
 mkdir -p "$bin"
 cd "$here/.."
 CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build \

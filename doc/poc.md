@@ -162,7 +162,7 @@ This is the SONiC southbound spike from plan.md, Phase 6.
 
 | Milestone | Content | Goals |
 |---|---|---|
-| **M0: Skeleton** | Repo layout, language and build, CI with lint and unit tests, fake Driver, a `make lab-up` that wraps sonic-lab | G-1, G-10 (unit) |
+| **M0: Skeleton** | Repo layout, language and build, CI with lint and unit tests, fake Driver, a `make topo-up` that wraps sonic-lab | G-1, G-10 (unit) |
 | **M1: Read the network** | SONiC Driver (Redis), inventory, LLDP topology, API endpoints for both | G-2, G-3, G-5 |
 | **M2: Telemetry** | Counter polling, rates, history, event stream | G-4, G-5 |
 | **M3: Heat map** | Web UI with live topology and Link utilization; traffic and link-flap scripts | G-6, G-7 |

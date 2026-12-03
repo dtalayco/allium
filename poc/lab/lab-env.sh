@@ -44,7 +44,7 @@ lab_switch_spec() {
 	for sw in $(lab_switches); do
 		ip=$(switch_mgmt_ip "$sw" 2>/dev/null) || true
 		if [ -z "$ip" ]; then
-			echo "Switch $sw is not running; run 'make lab-up' first" >&2
+			echo "Switch $sw is not running; run 'make topo-up' first" >&2
 			return 1
 		fi
 		spec="$spec $sw=$ip:$fwd_port"
