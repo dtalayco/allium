@@ -24,21 +24,72 @@ them: a `Link` in code is a Link as defined in the docs.
 
 ## Working Method
 
-POC work is done by two agents and a human:
+POC work is done by two agents and a human, on an integration branch:
 
-* **Executor.** Takes one GitHub issue at a time, implements it on a
-  branch named `poc/<issue-number>-<short-slug>`, and opens a pull
-  request that says `Closes #<issue>`. It responds to review comments
-  by pushing fixes and replying on the pull request.
-* **Reviewer.** Reviews each pull request for correctness, test
-  coverage, and consistency with `doc/poc.md` and the model docs. It
-  posts its findings as pull request comments. It does not push
-  commits to the executor's branch.
-* **Human.** Decides scope and merges pull requests.
+* **`poc-dev`** is the integration branch. All POC feature branches
+  start from it, and all POC pull requests target it.
+* **`main`** changes only when the human merges `poc-dev` into it at
+  the end of a milestone, or merges design-doc work.
+
+Roles:
+
+* **Executor.** Takes the lowest-numbered open issue in the current
+  milestone, creates a branch `poc/<issue-number>-<short-slug>` from
+  the latest `poc-dev`, implements it, and opens a pull request with
+  base `poc-dev`. The description says `Part of #<issue>` (closing
+  keywords only fire on `main`). It responds to review comments by
+  pushing fixes and replying on the pull request. It works on one pull
+  request at a time, and starts the next issue only after the current
+  one is merged.
+* **Reviewer.** Reviews each open pull request into `poc-dev` for
+  correctness, test coverage, and consistency with `doc/poc.md` and
+  the model docs, and posts its findings as pull request comments. It
+  does not push commits to the executor's branch. When a pull request
+  is ready, it:
+  1. confirms CI is green and the base is `poc-dev`;
+  2. comments `Approved: merging into poc-dev.` (GitHub does not
+     allow a formal approval, because both agents use the same
+     account);
+  3. merges with `gh pr merge <n> --squash --delete-branch`;
+  4. closes the issue with a comment linking the pull request.
+* **Human.** Decides scope, approves milestones, and merges into
+  `main`.
+
+Review rounds: if a pull request is not ready after three rounds of
+review, the reviewer adds the label `needs-human`, explains what is
+unresolved, and stops reviewing it. The executor waits.
+
+### Milestone gate
+
+When every issue in the current milestone is closed:
+
+1. The executor writes the milestone's lessons in `doc/poc-notes/`
+   (one more pull request into `poc-dev`, reviewed and merged as
+   usual).
+2. The executor opens a pull request from `poc-dev` into `main`,
+   titled `[M<n>] Milestone complete`, summarizing what was built,
+   what was learned, and how to demo it.
+3. Both agents **stop**. Neither starts work on the next milestone.
+
+The human reviews and merges that pull request. That merge is the
+approval to start the next milestone. The agents then pick up the
+issues labeled with the next milestone.
+
+### Waiting
+
+Both agents run under `/loop`. On each pass:
+
+* the executor checks whether its open pull request has new review
+  comments or has been merged, and otherwise waits;
+* the reviewer checks for new pull requests, or new commits on pull
+  requests it has reviewed;
+* if the milestone gate is reached, both report it and wait.
 
 Rules for both agents:
 
-* **Never merge a pull request**, and never push to `main`.
+* **Never merge into `main`, and never push to `main`.** A hook in
+  `.claude/settings.json` enforces this. If it blocks you, stop and
+  ask the human. Do not work around it.
 * Keep pull requests small: one issue each. If an issue turns out to
   be too large, split it and say so on the issue.
 * If an issue is ambiguous or conflicts with the docs, ask on the

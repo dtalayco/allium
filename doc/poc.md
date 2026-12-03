@@ -198,15 +198,23 @@ the corresponding proposals.
 
 ## Working Method: Executor and Reviewer Agents
 
-Two AI agents build the POC, with a human approving merges:
+Two AI agents build the POC on an integration branch, `poc-dev`, and
+the human approves each milestone:
 
-* The **executor** implements one task at a time on a branch, with
-  tests, and opens a pull request.
+* The **executor** implements one task at a time on a feature branch
+  from `poc-dev`, with tests, and opens a pull request into `poc-dev`.
 * The **reviewer** reviews each pull request for correctness, tests,
   and consistency with this document and the model docs. It posts
-  comments on the pull request.
-* The executor addresses the comments. The human decides when to
-  merge.
+  comments on the pull request, and merges it into `poc-dev` once it
+  is ready.
+* At the end of a milestone, the agents open a pull request from
+  `poc-dev` into `main` and stop. The human merging it is the approval
+  to start the next milestone.
+
+A hook in `.claude/settings.json` blocks agents from merging or
+pushing into `main`. This is needed because both agents act through
+the human's GitHub account, so GitHub cannot tell them apart from the
+human. The exact rules are in `CLAUDE.md`.
 
 GitHub is the coordination medium. Tasks are GitHub issues, one per
 unit of work, labeled by milestone. Pull requests carry the
