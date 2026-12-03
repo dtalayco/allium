@@ -71,11 +71,12 @@ shows its details.
 (e.g. iperf3) and flap Links through the webmesh API. The heat map
 and the discrepancy report respond within a few polling intervals.
 
-**G-8. One write path.** The controller pushes one kind of
-configuration to switches and verifies it. Interface IP addressing is
-a good candidate, since sonic-lab currently applies it with
-`apply-addressing.sh`. The controller would take that over: hold the
-addressing as Intended State, apply it, and report drift.
+**G-8. One write path.** The controller pushes configuration to
+switches and verifies it. M4 does this for Virtual Networks (G-11).
+That includes interface IP addressing on the ports involved, which
+sonic-lab currently applies with `apply-addressing.sh`. The
+controller holds the configuration as Intended State, applies it,
+and reports drift.
 
 **G-9. Model in code.** The code has explicit types for Device,
 Interface, Link (bidirectional, per model/composition.md) and the
@@ -86,6 +87,21 @@ interface separates the SONiC-specific code from the core.
 An integration test brings up a small lab and checks G-2 through G-4.
 Both run in CI where feasible (sonic-lab already has a GitHub
 Actions workflow that brings up a lab).
+
+**G-11. Virtual Networks.** A user can create, inspect and delete a
+**Virtual Network** (background.md): a set of host-facing Interfaces
+that share an L2 segment, with an optional gateway subnet. In M4 a
+Virtual Network lives on one leaf and is realized as a SONiC VLAN, its
+member ports, and an IP address on the VLAN's L3 interface. Because
+the lab fabric advertises any connected subnet in `10.0.0.0/8`, a
+Virtual Network with a gateway is reachable from every host, with no
+routing change.
+
+**G-12. Configuration through the UI.** The browser view lets a user
+pick the parameters (name, VLAN ID or "allocate one", member ports
+chosen on the topology view, gateway subnet), preview the per-Device
+changes before applying them, apply them, and see each Virtual
+Network's status: intended, applied and operational, plus any drift.
 
 ### Stretch goals
 
@@ -106,7 +122,11 @@ in the model (P-03).
 
 * High availability, persistence beyond restarts, scale.
 * Security beyond what the lab needs (no auth on the API).
-* A general Rule or Intent language (P-04, P-05).
+* A general Rule or Intent language (P-04, P-05). Virtual Networks in
+  M4 are a fixed form with a few parameters, not a language.
+* Virtual Networks that span leaves in M4. The lab fabric is routed
+  (L3 links with BGP), so spanning leaves needs an overlay or VRF-lite.
+  M4 records what that would take, and M6 is a candidate for it.
 * Treatment configuration (QoS, PFC). `docker-sonic-vs` does not model
   the data plane's queuing behavior realistically anyway.
 * Production-quality UI.
@@ -166,11 +186,73 @@ This is the SONiC southbound spike from plan.md, Phase 6.
 | **M1: Read the network** | SONiC Driver (Redis), inventory, LLDP topology, API endpoints for both | G-2, G-3, G-5 |
 | **M2: Telemetry** | Counter polling, rates, history, event stream | G-4, G-5 |
 | **M3: Heat map** | Web UI with live topology and Link utilization; traffic and link-flap scripts | G-6, G-7 |
-| **M4: Write path** | Controller-managed interface addressing, intended vs. discovered diff | G-8 |
+| **M4: Virtual Networks** | Create, preview, apply, inspect and delete a Virtual Network on one leaf (VLAN, members, gateway), from the API and the UI; drift reporting | G-8, G-11, G-12 |
 | **M5: Model checks** | ECMP correlation check, link contract check | S-1, S-2 |
+| **M6 (candidate): Spanning Virtual Networks** | Virtual Networks across leaves, via an overlay (VXLAN/EVPN) or VRF; decided from the M4 lessons | — |
 
 Each milestone ends with a short demo script and a note on what was
 learned (see below).
+
+### M4: Virtual Networks
+
+M4 is the POC's first real control path: user input in the UI,
+Intended State in the controller, configuration on the switches, and
+verification. It is meant to teach how intent, deployment and the
+model fit together, more than to deliver a VLAN feature.
+
+**Lab.** Two hosts per leaf (`tgen -s 2 -l 4 -h 2`), so a Virtual
+Network on one leaf can have more than one member.
+
+**Scenario.** A user selects `leaf1`'s two host ports on the topology
+view, names the network `blue`, asks for a VLAN ID to be allocated and
+gives the gateway `10.1.100.1/24`. The UI shows the planned changes on
+`leaf1`. The user applies them. The two hosts are readdressed into
+`10.1.100.0/24`. They can reach each other, and every other host can
+reach them. Deleting `blue` restores the previous addressing.
+
+**What it exercises.**
+
+* *Ordering and dependencies (P-14).* The host ports carry IP
+  addresses today, and SONiC does not add a port that has an IP
+  address to a VLAN. Creating a Virtual Network means: remove the
+  port addresses, create the VLAN, add the members, add the gateway.
+  Deleting it reverses the steps. Partial failure has to leave the
+  switch in a state the controller can describe and recover from.
+* *Intent, preview, apply, verify.* The Virtual Network is Intended
+  State. The controller computes the per-Device changes, shows them
+  before applying, applies them, then reads back Discovered and
+  Operational State and reports any difference.
+* *Drift.* If someone changes the VLAN by hand, the controller
+  reports it. M4 reports drift but does not repair it.
+* *The model.* VLAN membership is the Thesis's "mapping packets to
+  flows (including virtual network association)". On one leaf it is a
+  *local* property in model/composition.md's terms. Spanning leaves
+  would make it a *link contract* (both ends of a trunk agree on the
+  VLAN) or an overlay. The M4 notes should say which, and what that
+  means for the model.
+* *Host addressing.* Hosts are not Devices yet (S-3), so the lab
+  scripts readdress hosts. The notes should record what the
+  controller would need to manage hosts itself.
+
+**Go/no-go first.** As with M0, the first M4 issue checks the lab
+before any code depends on it. It answers three questions:
+
+* Does `docker-sonic-vs` forward L2 traffic between VLAN members?
+* Does it route through the VLAN's L3 interface?
+* Can the port changes be made cleanly through CONFIG_DB, in order,
+  without restarting anything?
+
+If the answer to any of them is no, M4 falls back to a Virtual Network
+realized as routed host ports, or as a VRF on one leaf.
+
+### M6 (candidate): Spanning Virtual Networks
+
+M6 is a placeholder, decided after M4. A Virtual Network spanning
+leaves needs either an overlay (VXLAN with EVPN, if `docker-sonic-vs`
+supports it in its data plane; sonic-lab already has some VTEP
+support) or a VRF on each leaf joined across the fabric. This is where
+Virtual Networks start to need consistency across Devices, which is the
+Thesis's central claim, so it is the natural next test of the model.
 
 ## What the POC Feeds Back
 
