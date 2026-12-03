@@ -37,6 +37,7 @@ allium -switches "leaf1=172.18.0.8:6380 leaf2=..." \
 | `-counter-poll` | `1s` | Counter poll interval, per switch |
 | `-history` | `5m` | Counter history to keep per Interface |
 | `-rate-window` | `5s` | Window rates are computed over; between twice `-counter-poll` and `-history` |
+| `-event-rates` | `-counter-poll` | Interval between `rates` events on the event stream; at least `-counter-poll` |
 
 Without `-topology`, nothing is compared with intent: `/diff` has
 `"intended": false` and no discrepancies, and no Link is marked
@@ -48,7 +49,9 @@ network and publishes the API at `http://localhost:8080`.
 ## Conventions
 
 * Every endpoint is `GET` (or `HEAD`). Other methods get 405.
-* Responses are JSON, `Content-Type: application/json`.
+* Responses are JSON, `Content-Type: application/json`, except the
+  event stream.
+* Times are RFC 3339, in UTC.
 * Lists are always present, as `[]` when empty, and sorted.
 * An Interface is `{"device": "leaf1", "name": "Ethernet0"}`.
 * A Link is `{"a": <Interface>, "b": <Interface>}`, with `a` before `b`
@@ -318,7 +321,8 @@ oldest first, each with the rates over the window that ends at it.
 | `since` | Optional RFC 3339 time. Only samples taken after it are returned |
 
 To follow the history, pass the `time` of the newest sample you have
-as `since`.
+as `since`. URL-encode it: times are in UTC (`Z`), but an RFC 3339
+offset such as `+01:00` has a `+`, which a query decodes as a space.
 
 ```json
 {
@@ -385,6 +389,48 @@ Rates are computed from the counter history, over the rate window
 
 The details are in `internal/telemetry`.
 
+## `GET /api/v1/events`
+
+A stream of [server-sent events][sse], so that clients need not poll.
+`Content-Type` is `text/event-stream`. A browser reads it with
+`EventSource`; `curl -N` shows it.
+
+[sse]: https://html.spec.whatwg.org/multipage/server-sent-events.html
+
+```text
+: allium events
+
+id: 41
+event: topology
+data: {"seq":12,"polled_at":"...","links":{...},"diff":{...}}
+
+id: 42
+event: rates
+data: {"seq":12,"polled_at":"...","rates_at":"...","links":[...]}
+```
+
+| Event | When | `data` |
+|---|---|---|
+| `topology` | After each topology pass | `seq` and `polled_at`, then `links` and `diff`: the bodies of `/links` and `/diff` for that pass |
+| `rates` | Every `-event-rates` (default 1 s) | `seq`, `polled_at` and `rates_at`, and `links`: the Links of the latest pass with their rates, as in `/links` |
+
+* **On connect**, the client first gets the current state: the latest
+  `topology` event and the latest `rates` event, if there are any.
+  Then it gets each new event.
+* **A failed pass** gives a `topology` event with `error` and no
+  `links` or `diff`, where `/links` and `/diff` would return 503.
+* **Every event is the whole current state of its type**, never a
+  change. So a client that falls behind loses nothing that matters.
+  Events for it are **coalesced**: it gets only the latest event of
+  each type, and the ones in between are dropped. `id` goes up by one
+  for each event sent to anyone, so a gap in `id` shows how many were
+  coalesced. A slow client never delays polling or other clients.
+* **A client that cannot take an event within 10 s is
+  disconnected**: its connection stayed full for that long. An idle
+  stream gets a `: keepalive` comment every 15 s.
+* Reconnecting needs no `Last-Event-ID`: the client gets the current
+  state again.
+
 ## `GET /api/v1/diff`
 
 Everything that is wrong: Device errors, inconsistencies, and
@@ -441,8 +487,4 @@ A healthy network has `{}` and `[]` for all three:
 
 ## Not yet
 
-These come in later milestones:
-
-* an event stream (M2, #32).
-
-Until the event stream exists, clients poll.
+* Writes, such as Interface addressing, come with M4 (G-8).

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -44,7 +45,8 @@ type Config struct {
 	// slog.Default().
 	Logger *slog.Logger
 
-	// Now returns the current time. Nil means time.Now. Tests set it.
+	// Now returns the current time. Nil means time.Now in UTC. Tests
+	// set it.
 	Now func() time.Time
 }
 
@@ -89,6 +91,9 @@ type Poller struct {
 	managed []model.DeviceID
 	latest  atomic.Pointer[Snapshot]
 	seq     atomic.Uint64
+
+	mu   sync.Mutex
+	next chan struct{} // closed when the next Snapshot is published
 }
 
 // New returns a Poller. It does not start polling; call Run or Poll.
@@ -100,7 +105,7 @@ func New(cfg Config) *Poller {
 		cfg.Logger = slog.Default()
 	}
 	if cfg.Now == nil {
-		cfg.Now = time.Now
+		cfg.Now = func() time.Time { return time.Now().UTC() }
 	}
 	p := &Poller{cfg: cfg}
 	for _, d := range cfg.Drivers {
@@ -113,6 +118,18 @@ func New(cfg Config) *Poller {
 // Latest returns the latest Snapshot, or nil before the first pass
 // completes.
 func (p *Poller) Latest() *Snapshot { return p.latest.Load() }
+
+// Next returns a channel that is closed when the next Snapshot is
+// published. To wait for a Snapshot newer than one you have, call
+// Next before Latest, so that a pass in between is not missed.
+func (p *Poller) Next() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.next == nil {
+		p.next = make(chan struct{})
+	}
+	return p.next
+}
 
 // Run polls once at once, then every Interval, until ctx is done. A
 // pass that overruns the Interval delays the next one; passes never
@@ -160,5 +177,11 @@ func (p *Poller) Poll(ctx context.Context) *Snapshot {
 		}
 	}
 	p.latest.Store(s)
+	p.mu.Lock()
+	if p.next != nil {
+		close(p.next)
+		p.next = nil
+	}
+	p.mu.Unlock()
 	return s
 }
