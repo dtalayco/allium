@@ -5,7 +5,7 @@
 // topology.yml), and serves the result over the northbound API
 // (docs/api.md) on -listen. It also polls each switch's counters every
 // -counter-poll, keeps -history of them, and computes rates over
-// -rate-window; the API does not serve them yet (#31). It runs until
+// -rate-window, which the API serves with the topology. It runs until
 // it receives an interrupt or termination signal, then exits cleanly.
 //
 // With no -switches it serves an empty network.
@@ -145,7 +145,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("listening: %w", err)
 	}
-	srv := &http.Server{Handler: api.New(p, logger), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: api.New(p, counters, logger), ReadHeaderTimeout: 10 * time.Second}
 	if _, err := fmt.Fprintf(stdout, "allium: serving the API on %s\n", ln.Addr()); err != nil {
 		_ = ln.Close()
 		return fmt.Errorf("writing address: %w", err)
