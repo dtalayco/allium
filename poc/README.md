@@ -13,16 +13,29 @@ run these from the repository root:
 ```sh
 export SONIC_LAB=~/work/sonic-lab
 cd poc
-make lab-up
+make topo-up
 ```
 
 All `make` commands in this README run from `poc/`, where the
 Makefile is.
 
-In about a minute, the lab containers will come up. The controller
-instance is a WIP at this time.
+In about a minute, the lab containers will come up. Then start the
+controller against the lab:
 
-Clean up with `make lab-down`.
+```sh
+make controller-up
+```
+
+It runs in the foreground. From another terminal, query its API:
+
+```sh
+curl -s localhost:8080/api/v1/diff
+```
+
+Stop the controller with Ctrl-C. See [Controller](#controller) for
+what it does and `docs/api.md` for the API.
+
+Clean up with `make topo-down`.
 
 ## Approach
 
@@ -54,17 +67,21 @@ Clean up with `make lab-down`.
 | Milestone | State |
 |---|---|
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
-| M1: Read the network | In progress. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), and they are compared with the Intended topology from `topology.yml` (#9). Not started: API (#10). |
+| M1: Read the network | Implemented, lessons not yet written up (#25). The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), they are compared with the Intended topology from `topology.yml` (#9), and the API serves the result (#10). |
 | M2–M5 | Not started. SONiC Driver counters are #19. |
 
-The `allium` binary does nothing useful yet: it prints its version and
-waits for a signal.
+The `allium` binary polls the switches, builds Discovered State,
+compares it with intent and serves it over the API. There are no
+counters or UI yet.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `cmd/allium` | Controller binary |
+| `docs/api.md` | Northbound API reference |
+| `internal/api` | Northbound HTTP/JSON API |
+| `internal/poller` | Periodic poll: discovery and diff, published as a snapshot |
 | `internal/model` | Core model, with no SONiC-specific code |
 | `internal/driver` | Driver interface |
 | `internal/driver/fake` | Fake Driver and YAML test fixtures |
@@ -74,7 +91,7 @@ waits for a signal.
 | `internal/intent` | Intended State from sonic-lab's `topology.yml`, and the diff against Discovered State |
 | `internal/labtest` | Helpers for tests against the live lab |
 | `internal/redis` | Minimal Redis client, and an in-memory test server |
-| `lab/` | Scripts that wrap sonic-lab (`make lab-up`, `make lab-down`, `make lab-test`) |
+| `lab/` | Scripts that wrap sonic-lab and run against it (`make topo-up`, `make topo-down`, `make lab-test`, `make controller-up`) |
 
 ## Dependencies
 
@@ -115,10 +132,10 @@ Point `SONIC_LAB` at your sonic-lab checkout and bring the lab up:
 
 ```sh
 export SONIC_LAB=~/work/sonic-lab
-make lab-up
+make topo-up
 ```
 
-`make lab-up`:
+`make topo-up`:
 
 1. Generates a 2-spine, 4-leaf lab with one host per leaf into
    `$SONIC_LAB/allium-lab`, using sonic-lab's `tgen`. tgen requires
@@ -131,11 +148,14 @@ make lab-up
 4. Prints each switch's Redis endpoint and the webmesh URL.
 
 It takes about 40 seconds and is safe to re-run on a running lab.
-`make lab-down` removes the lab's containers and volumes.
+`make topo-down` removes the lab's containers and volumes.
 
 `make lab-test` runs the integration tests (`TestLab*`) against the
 running lab. It builds the test binaries for Linux and runs them in a
 container on the lab network.
+
+`make controller-up` runs the controller against the running lab.
+See [Controller](#controller).
 
 Settings, all optional:
 
@@ -166,7 +186,7 @@ host at `http://localhost:8092`.
 ### Limits
 
 * sonic-lab uses fixed container names, so only one sonic-lab lab can
-  run on a machine at a time. `make lab-up` stops with a message if
+  run on a machine at a time. `make topo-up` stops with a message if
   another lab holds the names it needs.
 * Switch MACs and LLDP chassis IDs change each time the lab is
   recreated.
@@ -174,3 +194,76 @@ host at `http://localhost:8092`.
 `doc/poc-notes/m0-sonic-access.md` has the details and evidence.
 Issue #15 lists sonic-lab changes that would lift some of these
 limits.
+
+## Controller
+
+`make controller-up` runs the controller against the running lab
+(`make topo-up` first). It runs in the foreground:
+
+* Its log goes to the terminal.
+* Ctrl-C stops it, and its container is removed.
+
+It builds the `allium` binary for Linux and runs it in a container,
+`allium-controller`, on the lab network, because only that network
+can reach the switches. Its settings:
+
+* The switches' Redis addresses come from the running lab.
+* The lab's `topology.yml` is the Intended topology.
+* The API is published on the host at `http://localhost:8080`.
+  `ALLIUM_API_PORT` changes the port.
+* Controller flags go after the script, for example
+  `./lab/controller-up.sh -poll 2s`.
+
+### What it does
+
+The controller only reads. It changes nothing on the switches. Every
+poll interval (`-poll`, 5 s by default) it makes one pass:
+
+1. **Learn chassis IDs.** It reads each switch's LLDP chassis ID, so
+   it can tell which switch a neighbor report names. It does this on
+   every pass, because a recreated switch gets a new chassis ID.
+2. **Read the switches.** For each switch, in parallel, it reads the
+   Interfaces, with admin and oper state and speed, and the LLDP
+   neighbors. It reads them from the switch's Redis databases.
+3. **Build Discovered State.** A Link is two Interfaces whose
+   neighbor reports agree. Reports that don't agree are kept as
+   inconsistencies, such as `one-sided` or `stale`. A switch that
+   can't be read is recorded as an error.
+4. **Compare with intent.** It compares the discovered switch-to-
+   switch Links with `topology.yml`, giving these discrepancies:
+   * `down`;
+   * `missing`;
+   * `miswired`;
+   * `unexpected`.
+
+   Host Links are not compared, because hosts don't run LLDP.
+5. **Publish.** It replaces the API's data with the new pass all at
+   once, so a response never mixes two passes.
+
+The API serves the latest pass:
+
+| Endpoint | Contents |
+|---|---|
+| `/api/v1/devices` | The switches, and whether each was reachable |
+| `/api/v1/devices/{name}` | One switch's Interfaces, their discovered and intended peers, and its problems |
+| `/api/v1/links` | Discovered Links, and the neighbor reports that didn't become Links |
+| `/api/v1/diff` | Everything wrong: switch errors, inconsistencies and discrepancies |
+
+`docs/api.md` has the details.
+
+Changes show up within a pass or two:
+
+* A Link taken down shows as `down` on the next pass, and LLDP
+  reports for it as `stale`.
+* An unreachable switch shows in `errors`, and its Links as
+  `one-sided`. Each pass then waits out the 5 s Driver timeout twice,
+  so passes take about 10 s until the switch is back.
+* Right after `make topo-up`, expect `one-sided` reports for up to
+  about 30 s while LLDP starts.
+
+The controller keeps no history and no state across restarts. It
+doesn't yet collect counters (M2), or serve a UI (M3).
+
+To run it elsewhere, `make build` puts `allium` in `bin/`, and
+`allium -h` lists the flags. Any host that can reach the switches'
+Redis ports can run it.

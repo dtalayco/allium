@@ -14,7 +14,7 @@ import (
 )
 
 // spine-leaf-2x4.yml is the topology.yml that sonic-lab's tgen
-// generates for make lab-up (tgen -s 2 -l 4 -h 1). The fake Driver's
+// generates for make topo-up (tgen -s 2 -l 4 -h 1). The fake Driver's
 // fixture is cabled the same way, without hosts.
 const (
 	labFile     = "testdata/spine-leaf-2x4.yml"

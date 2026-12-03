@@ -35,3 +35,31 @@ lab_network() {
 switch_mgmt_ip() {
 	docker inspect -f "{{(index .NetworkSettings.Networks \"$(lab_network)\").IPAddress}}" "$1-linux"
 }
+
+# lab_switch_spec prints "leaf1=<ip>:<port> leaf2=..." for every
+# switch, with each switch's Redis forwarder port, or fails if a
+# switch is not running.
+lab_switch_spec() {
+	local fwd_port=${REDIS_FWD_PORT:-6380} spec= sw ip
+	for sw in $(lab_switches); do
+		ip=$(switch_mgmt_ip "$sw" 2>/dev/null) || true
+		if [ -z "$ip" ]; then
+			echo "Switch $sw is not running; run 'make topo-up' first" >&2
+			return 1
+		fi
+		spec="$spec $sw=$ip:$fwd_port"
+	done
+	echo "${spec# }"
+}
+
+# docker_arch prints Docker's architecture as GOARCH.
+docker_arch() {
+	case $(docker info -f '{{.Architecture}}') in
+	aarch64 | arm64) echo arm64 ;;
+	x86_64 | amd64) echo amd64 ;;
+	*)
+		echo "Unsupported Docker architecture" >&2
+		return 1
+		;;
+	esac
+}

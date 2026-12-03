@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +33,7 @@ func TestRunStopsWhenContextDone(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var out, errOut bytes.Buffer
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, nil, &out, &errOut) }()
+	go func() { done <- run(ctx, []string{"-listen", "127.0.0.1:0"}, &out, &errOut) }()
 
 	cancel()
 	select {
@@ -55,6 +57,11 @@ func TestRunBadArgs(t *testing.T) {
 	}{
 		{"unknown flag", []string{"-nope"}, true},
 		{"extra argument", []string{"extra"}, false},
+		{"bad switch", []string{"-switches", "leaf1"}, false},
+		{"empty switch address", []string{"-switches", "leaf1="}, false},
+		{"duplicate switch", []string{"-switches", "leaf1=a:1 leaf1=b:1"}, false},
+		{"missing topology", []string{"-topology", "testdata/nonexistent.yml"}, false},
+		{"bad listen address", []string{"-listen", "256.0.0.1:x"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -96,7 +103,7 @@ func TestBinaryExitsOnSignal(t *testing.T) {
 
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {
-			cmd := exec.Command(bin)
+			cmd := exec.Command(bin, "-listen", "127.0.0.1:0")
 			stdout, err := cmd.StdoutPipe()
 			if err != nil {
 				t.Fatalf("stdout pipe: %v", err)
@@ -126,5 +133,63 @@ func TestBinaryExitsOnSignal(t *testing.T) {
 				t.Fatalf("allium did not exit within 10s of %v", sig)
 			}
 		})
+	}
+}
+
+// TestRunServesAPI starts the controller with no switches and checks
+// that the API answers once the first (empty) pass is done.
+func TestRunServesAPI(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, []string{"-listen", "127.0.0.1:0", "-poll", "50ms"}, pw, io.Discard)
+		_ = pw.Close()
+	}()
+
+	// Read the startup lines to find the address, then keep draining
+	// stdout so run never blocks writing to it.
+	r := bufio.NewReader(pr)
+	var addr string
+	for addr == "" {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatalf("reading output: %v", err)
+		}
+		if a, ok := strings.CutPrefix(strings.TrimSpace(line), "allium: serving the API on "); ok {
+			addr = a
+		}
+	}
+	go func() { _, _ = io.Copy(io.Discard, r) }()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := client.Get("http://" + addr + "/api/v1/devices")
+		if err != nil {
+			t.Fatalf("GET /api/v1/devices: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			if !strings.Contains(string(body), `"devices": []`) {
+				t.Errorf("body = %s, want no devices", body)
+			}
+			break
+		}
+		if resp.StatusCode != http.StatusServiceUnavailable || time.Now().After(deadline) {
+			t.Fatalf("status = %d, body = %s", resp.StatusCode, body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not return after context was cancelled")
 	}
 }

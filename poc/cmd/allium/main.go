@@ -1,7 +1,12 @@
 // Command allium is the Allium proof-of-concept network controller.
 //
-// For now it only prints its version and runs until it receives an
-// interrupt or termination signal, then exits cleanly.
+// It polls the SONiC switches given by -switches, compares what it
+// finds with the Intended topology from -topology (a sonic-lab
+// topology.yml), and serves the result over the northbound API
+// (docs/api.md) on -listen. It runs until it receives an interrupt or
+// termination signal, then exits cleanly.
+//
+// With no -switches it serves an empty network.
 package main
 
 import (
@@ -10,9 +15,22 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
+	"strings"
+	"sync"
 	"syscall"
+	"time"
+
+	"github.com/dtalayco/allium/poc/internal/api"
+	"github.com/dtalayco/allium/poc/internal/driver"
+	"github.com/dtalayco/allium/poc/internal/driver/sonic"
+	"github.com/dtalayco/allium/poc/internal/intent"
+	"github.com/dtalayco/allium/poc/internal/model"
+	"github.com/dtalayco/allium/poc/internal/poller"
 )
 
 // version is set at build time with
@@ -45,6 +63,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("allium", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print version and exit")
+	listen := fs.String("listen", ":8080", "`address` to serve the API on")
+	interval := fs.Duration("poll", poller.DefaultInterval, "poll `interval`")
+	switches := fs.String("switches", "",
+		"SONiC switches to manage, as space-separated `name=host:port` pairs (the port of each switch's Redis)")
+	topology := fs.String("topology", "", "sonic-lab topology.yml `file` to use as the Intended topology")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errFlagParse, err)
 	}
@@ -59,9 +82,100 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 
-	<-ctx.Done()
+	cfgs, err := parseSwitches(*switches)
+	if err != nil {
+		return err
+	}
+	var intended *model.Topology
+	if *topology != "" {
+		lab, err := intent.LoadSonicLab(*topology)
+		if err != nil {
+			return err
+		}
+		intended = lab.Topology
+	}
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+
+	chassis := &sonic.ChassisMap{}
+	var sonics []*sonic.Driver
+	var drivers []driver.Driver
+	defer func() {
+		for _, d := range drivers {
+			_ = d.Close()
+		}
+	}()
+	for _, cfg := range cfgs {
+		cfg.Chassis = chassis
+		d, err := sonic.New(cfg)
+		if err != nil {
+			return err
+		}
+		sonics = append(sonics, d)
+		drivers = append(drivers, d)
+	}
+
+	p := poller.New(poller.Config{
+		Drivers:  drivers,
+		Intended: intended,
+		Interval: *interval,
+		// The controller cannot tell when a switch has been recreated
+		// with a new chassis ID, so it re-learns them on every pass.
+		Prepare: func(ctx context.Context) error { return sonic.LearnChassis(ctx, chassis, sonics...) },
+		Logger:  logger,
+	})
+
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return fmt.Errorf("listening: %w", err)
+	}
+	srv := &http.Server{Handler: api.New(p, logger), ReadHeaderTimeout: 10 * time.Second}
+	if _, err := fmt.Fprintf(stdout, "allium: serving the API on %s\n", ln.Addr()); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("writing address: %w", err)
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	wg.Go(func() { _ = p.Run(ctx) })
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+
+	select {
+	case <-ctx.Done():
+	case err = <-serveErr:
+		err = fmt.Errorf("serving the API: %w", err)
+	}
+	cancel()
+	shutdownCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	if serr := srv.Shutdown(shutdownCtx); serr != nil && err == nil {
+		err = fmt.Errorf("shutting down the API: %w", serr)
+	}
+	wg.Wait()
+	if err != nil {
+		return err
+	}
 	if _, err := fmt.Fprintln(stdout, "allium: shutting down"); err != nil {
 		return fmt.Errorf("writing shutdown message: %w", err)
 	}
 	return nil
+}
+
+// parseSwitches parses -switches: "leaf1=172.18.0.8:6380 leaf2=...".
+func parseSwitches(spec string) ([]sonic.Config, error) {
+	var cfgs []sonic.Config
+	seen := map[string]bool{}
+	for _, entry := range strings.Fields(spec) {
+		name, addr, ok := strings.Cut(entry, "=")
+		if !ok || name == "" || addr == "" {
+			return nil, fmt.Errorf("-switches: %q is not name=host:port", entry)
+		}
+		if seen[name] {
+			return nil, fmt.Errorf("-switches: %s is listed twice", name)
+		}
+		seen[name] = true
+		cfgs = append(cfgs, sonic.Config{Device: model.DeviceID(name), Addr: addr})
+	}
+	return cfgs, nil
 }

@@ -5,9 +5,9 @@
 #
 # The switches are reachable only from the lab's Docker network, so
 # this builds the test binaries for Linux and runs them in a
-# container on that network. Bring the lab up first (make lab-up).
+# container on that network. Bring the lab up first (make topo-up).
 #
-# Environment: as for lab-up.sh (SONIC_LAB, ALLIUM_LAB_NAME,
+# Environment: as for topo-up.sh (SONIC_LAB, ALLIUM_LAB_NAME,
 # REDIS_FWD_PORT).
 set -euo pipefail
 
@@ -15,28 +15,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lab-env.sh
 . "$here/lab-env.sh"
 
-fwd_port=${REDIS_FWD_PORT:-6380}
 image=alpine:3.22
 
-switches=
-for sw in $(lab_switches); do
-	ip=$(switch_mgmt_ip "$sw" 2>/dev/null) || true
-	if [ -z "$ip" ]; then
-		echo "Switch $sw is not running; run 'make lab-up' first" >&2
-		exit 1
-	fi
-	switches="$switches $sw=$ip:$fwd_port"
-done
-echo "Switches:$switches"
-
-case $(docker info -f '{{.Architecture}}') in
-aarch64 | arm64) arch=arm64 ;;
-x86_64 | amd64) arch=amd64 ;;
-*)
-	echo "Unsupported Docker architecture" >&2
-	exit 1
-	;;
-esac
+switches=$(lab_switch_spec)
+echo "Switches: $switches"
+arch=$(docker_arch)
 
 # Under poc/ rather than $TMPDIR: Colima shares only the home
 # directory with its VM.
@@ -45,7 +28,7 @@ rm -rf "$bin"
 mkdir -p "$bin"
 
 # Packages with lab tests. Add a package here when it gains one.
-pkgs="./internal/driver/sonic ./internal/discovery ./internal/intent"
+pkgs="./internal/driver/sonic ./internal/discovery ./internal/intent ./internal/poller"
 
 cd "$here/.."
 for pkg in $pkgs; do
@@ -58,7 +41,7 @@ for pkg in $pkgs; do
 	name=$(basename "$pkg")
 	echo "== $pkg"
 	docker run --rm --network "$(lab_network)" \
-		-e ALLIUM_LAB_SWITCHES="${switches# }" \
+		-e ALLIUM_LAB_SWITCHES="$switches" \
 		-e ALLIUM_LAB_TOPOLOGY=/lab/topology.yml \
 		-e ALLIUM_LAB_WEBMESH=http://webmesh:9090 \
 		-v "$lab_dir/topology.yml:/lab/topology.yml:ro" \
