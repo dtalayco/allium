@@ -40,9 +40,7 @@ Roles:
   keywords only fire on `main`). It responds to review comments by
   pushing fixes and replying on the pull request. It works on one pull
   request at a time, and starts the next issue only after the current
-  one is merged. After a merge it moves to the latest `poc-dev` (for
-  example `git fetch && git checkout --detach origin/poc-dev`) and
-  deletes its local feature branch with `git branch -D`.
+  one is merged.
 * **Reviewer.** Reviews each open pull request into `poc-dev` for
   correctness, test coverage, and consistency with `doc/poc.md` and
   the model docs, and posts its findings as pull request comments. It
@@ -52,12 +50,7 @@ Roles:
   2. comments `Approved: merging into poc-dev.` (GitHub does not
      allow a formal approval, because both agents use the same
      account);
-  3. merges with `gh pr merge <n> --squash`. **Never use
-     `--delete-branch`**: it also deletes the local branch, and when
-     that branch is checked out in the executor's worktree, the
-     worktree is removed with it. GitHub deletes the remote branch on
-     merge (repository setting), and the executor deletes its local
-     branch;
+  3. merges with `gh pr merge <n> --squash --delete-branch`;
   4. closes the issue with a comment linking the pull request.
 * **Human.** Decides scope, approves milestones, and merges into
   `main`.
