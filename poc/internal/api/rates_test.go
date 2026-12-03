@@ -47,7 +47,7 @@ type telemetryNet struct {
 	p   *poller.Poller
 	c   *telemetry.Collector
 	clk *clock
-	h   http.Handler
+	h   *api.Server
 }
 
 func newTelemetryNet(t *testing.T) *telemetryNet {
@@ -72,7 +72,7 @@ func newTelemetryNet(t *testing.T) *telemetryNet {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &telemetryNet{n: n, p: p, c: c, clk: clk, h: api.New(p, c, nil)}
+	return &telemetryNet{n: n, p: p, c: c, clk: clk, h: api.New(api.Config{Source: p, Counters: c})}
 }
 
 // run polls counters once, then times more, a second apart, calling

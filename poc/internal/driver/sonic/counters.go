@@ -77,7 +77,9 @@ func (d *Driver) Counters(ctx context.Context) (map[string]model.Counters, error
 	if err != nil {
 		return nil, d.fail(ctx, callCtx, op, err)
 	}
-	now := time.Now()
+	// UTC, so that sample times serialize with "Z" and can be
+	// passed back as an API since parameter without escaping.
+	now := time.Now().UTC()
 
 	out := make(map[string]model.Counters, len(ports))
 	for i, name := range ports {

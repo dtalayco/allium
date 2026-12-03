@@ -21,6 +21,10 @@ import (
 type Source interface {
 	// Latest returns the latest Snapshot, or nil if there is none yet.
 	Latest() *poller.Snapshot
+
+	// Next returns a channel that is closed when the next Snapshot is
+	// published. A Source that never publishes may return nil.
+	Next() <-chan struct{}
 }
 
 // Counters supplies counter rates and history. *telemetry.Collector
@@ -34,23 +38,77 @@ type Counters interface {
 	RatedHistory(model.InterfaceID) []telemetry.Sample
 }
 
-// New returns a handler serving the API from src, with rates and
-// history from counters. A nil counters means none: there are no
-// rates, and histories are empty. A nil logger means slog.Default().
-func New(src Source, counters Counters, logger *slog.Logger) http.Handler {
-	if logger == nil {
-		logger = slog.Default()
+// Config configures a Server.
+type Config struct {
+	// Source supplies the Snapshots to serve. Required.
+	Source Source
+
+	// Counters supplies rates and history. Nil means none: there are
+	// no rates, and histories are empty.
+	Counters Counters
+
+	// RatesInterval is how often the event stream sends rates. Zero
+	// means DefaultRatesInterval.
+	RatesInterval time.Duration
+
+	// WriteTimeout bounds each write to an event stream client. A
+	// client that does not take an event within it is disconnected.
+	// Zero means DefaultWriteTimeout.
+	WriteTimeout time.Duration
+
+	// KeepAlive is how often an idle event stream gets a comment, so
+	// that a client that has gone away is noticed. Zero means
+	// DefaultKeepAlive.
+	KeepAlive time.Duration
+
+	// Logger receives encoding errors. Nil means slog.Default().
+	Logger *slog.Logger
+}
+
+// Defaults for Config.
+const (
+	DefaultRatesInterval = time.Second
+	DefaultWriteTimeout  = 10 * time.Second
+	DefaultKeepAlive     = 15 * time.Second
+)
+
+// Server serves the API. Call Run to send events on the event stream;
+// the other endpoints work without it.
+type Server struct {
+	src      Source
+	counters Counters
+	cfg      Config
+	log      *slog.Logger
+	mux      *http.ServeMux
+	hub      *hub
+}
+
+// New returns a Server.
+func New(cfg Config) *Server {
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
 	}
-	if counters == nil {
-		counters = noCounters{}
+	if cfg.Counters == nil {
+		cfg.Counters = noCounters{}
 	}
-	s := &server{src: src, counters: counters, log: logger}
+	if cfg.RatesInterval <= 0 {
+		cfg.RatesInterval = DefaultRatesInterval
+	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = DefaultWriteTimeout
+	}
+	if cfg.KeepAlive <= 0 {
+		cfg.KeepAlive = DefaultKeepAlive
+	}
+	s := &Server{src: cfg.Source, counters: cfg.Counters, cfg: cfg, log: cfg.Logger, hub: newHub()}
 	mux := http.NewServeMux()
+	s.mux = mux
 	mux.HandleFunc("GET /api/v1/devices", s.snap(s.devices))
 	mux.HandleFunc("GET /api/v1/devices/{name}", s.snap(s.device))
 	mux.HandleFunc("GET /api/v1/devices/{name}/interfaces/{iface}/history", s.snap(s.history))
 	mux.HandleFunc("GET /api/v1/links", s.snap(s.links))
 	mux.HandleFunc("GET /api/v1/diff", s.snap(s.diff))
+	mux.HandleFunc("GET /api/v1/events", s.events)
 	// Everything else under /api/ gets a JSON error. The API is
 	// read-only, so a method other than GET is never allowed.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -61,19 +119,16 @@ func New(src Source, counters Counters, logger *slog.Logger) http.Handler {
 		}
 		s.writeError(w, http.StatusNotFound, "no such endpoint")
 	})
-	return mux
+	return s
 }
 
-type server struct {
-	src      Source
-	counters Counters
-	log      *slog.Logger
-}
+// ServeHTTP serves the API.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
 // noCounters is the Counters New uses for nil: no Device is polled.
 type noCounters struct{}
 
-func (noCounters) Now() time.Time                                    { return time.Now() }
+func (noCounters) Now() time.Time                                    { return time.Now().UTC() }
 func (noCounters) Status(model.DeviceID) (telemetry.Status, bool)    { return telemetry.Status{}, false }
 func (noCounters) Rates(model.InterfaceID) (telemetry.Rates, bool)   { return telemetry.Rates{}, false }
 func (noCounters) RatedHistory(model.InterfaceID) []telemetry.Sample { return nil }
@@ -237,7 +292,7 @@ type ErrorResponse struct {
 }
 
 // snap wraps a handler that needs a usable Snapshot.
-func (s *server) snap(h func(http.ResponseWriter, *http.Request, *poller.Snapshot)) http.HandlerFunc {
+func (s *Server) snap(h func(http.ResponseWriter, *http.Request, *poller.Snapshot)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		snap := s.src.Latest()
 		switch {
@@ -269,7 +324,7 @@ func summary(snap *poller.Snapshot, id model.DeviceID) DeviceSummary {
 	return d
 }
 
-func (s *server) devices(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+func (s *Server) devices(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
 	resp := DevicesResponse{Meta: meta(snap), Devices: []DeviceSummary{}}
 	for _, id := range snap.Managed {
 		resp.Devices = append(resp.Devices, summary(snap, id))
@@ -277,7 +332,7 @@ func (s *server) devices(w http.ResponseWriter, _ *http.Request, snap *poller.Sn
 	s.write(w, http.StatusOK, resp)
 }
 
-func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Snapshot) {
+func (s *Server) device(w http.ResponseWriter, r *http.Request, snap *poller.Snapshot) {
 	id := model.DeviceID(r.PathValue("name"))
 	if !slices.Contains(snap.Managed, id) {
 		s.writeError(w, http.StatusNotFound, "no Managed Device named "+string(id))
@@ -304,8 +359,8 @@ func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Sna
 			if p, ok := snap.Intended.Peer(ifID); ok {
 				f.IntendedPeer = &p
 			}
-			if r, ok := s.counters.Rates(ifID); ok {
-				f.Rates = &r
+			if rt, ok := s.counters.Rates(ifID); ok {
+				f.Rates = &rt
 			}
 			resp.Interfaces = append(resp.Interfaces, f)
 		}
@@ -326,7 +381,11 @@ func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Sna
 	s.write(w, http.StatusOK, resp)
 }
 
-func (s *server) links(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+func (s *Server) links(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+	s.write(w, http.StatusOK, s.linksResponse(snap))
+}
+
+func (s *Server) linksResponse(snap *poller.Snapshot) LinksResponse {
 	resp := LinksResponse{
 		Meta:            meta(snap),
 		RatesAt:         s.counters.Now(),
@@ -340,10 +399,10 @@ func (s *server) links(w http.ResponseWriter, _ *http.Request, snap *poller.Snap
 			AToB: lr.AB, BToA: lr.BA,
 		})
 	}
-	s.write(w, http.StatusOK, resp)
+	return resp
 }
 
-func (s *server) history(w http.ResponseWriter, r *http.Request, snap *poller.Snapshot) {
+func (s *Server) history(w http.ResponseWriter, r *http.Request, snap *poller.Snapshot) {
 	id := model.DeviceID(r.PathValue("name"))
 	if !slices.Contains(snap.Managed, id) {
 		s.writeError(w, http.StatusNotFound, "no Managed Device named "+string(id))
@@ -379,7 +438,7 @@ func (s *server) history(w http.ResponseWriter, r *http.Request, snap *poller.Sn
 	s.write(w, http.StatusOK, resp)
 }
 
-func (s *server) counterStatus(id model.DeviceID) CounterStatus {
+func (s *Server) counterStatus(id model.DeviceID) CounterStatus {
 	st, ok := s.counters.Status(id)
 	if !ok {
 		return CounterStatus{}
@@ -396,7 +455,11 @@ func (s *server) counterStatus(id model.DeviceID) CounterStatus {
 	return cs
 }
 
-func (s *server) diff(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+func (s *Server) diff(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+	s.write(w, http.StatusOK, diffResponse(snap))
+}
+
+func diffResponse(snap *poller.Snapshot) DiffResponse {
 	resp := DiffResponse{
 		Meta:            meta(snap),
 		Intended:        snap.Intended != nil,
@@ -407,7 +470,7 @@ func (s *server) diff(w http.ResponseWriter, _ *http.Request, snap *poller.Snaps
 	for id, err := range snap.Errors {
 		resp.Errors[id] = err.Error()
 	}
-	s.write(w, http.StatusOK, resp)
+	return resp
 }
 
 // nonNil returns s, or an empty slice if s is nil, so that JSON shows
@@ -419,11 +482,11 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
-func (s *server) writeError(w http.ResponseWriter, status int, msg string) {
+func (s *Server) writeError(w http.ResponseWriter, status int, msg string) {
 	s.write(w, status, ErrorResponse{Error: msg})
 }
 
-func (s *server) write(w http.ResponseWriter, status int, v any) {
+func (s *Server) write(w http.ResponseWriter, status int, v any) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		s.log.Error("api: encoding response", "err", err)

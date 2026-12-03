@@ -5,8 +5,10 @@
 // topology.yml), and serves the result over the northbound API
 // (docs/api.md) on -listen. It also polls each switch's counters every
 // -counter-poll, keeps -history of them, and computes rates over
-// -rate-window, which the API serves with the topology. It runs until
-// it receives an interrupt or termination signal, then exits cleanly.
+// -rate-window, which the API serves with the topology. The API also
+// streams events: the topology after each pass, and rates every
+// -event-rates. It runs until it receives an interrupt or termination
+// signal, then exits cleanly.
 //
 // With no -switches it serves an empty network.
 package main
@@ -71,6 +73,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	counterInterval := fs.Duration("counter-poll", telemetry.DefaultInterval, "counter poll `interval`, per switch")
 	history := fs.Duration("history", telemetry.DefaultHistory, "how much counter `history` to keep per Interface")
 	window := fs.Duration("rate-window", telemetry.DefaultWindow, "`window` that counter rates are computed over")
+	eventRates := fs.Duration("event-rates", 0, "`interval` between rates events on the event stream; at least -counter-poll, which is the default")
 	switches := fs.String("switches", "",
 		"SONiC switches to manage, as space-separated `name=host:port` pairs (the port of each switch's Redis)")
 	topology := fs.String("topology", "", "sonic-lab topology.yml `file` to use as the Intended topology")
@@ -141,11 +144,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	if *eventRates == 0 {
+		*eventRates = *counterInterval
+	}
+	if *eventRates < *counterInterval {
+		return fmt.Errorf("-event-rates %v is shorter than -counter-poll %v", *eventRates, *counterInterval)
+	}
+	apiSrv := api.New(api.Config{Source: p, Counters: counters, RatesInterval: *eventRates, Logger: logger})
+
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return fmt.Errorf("listening: %w", err)
 	}
-	srv := &http.Server{Handler: api.New(p, counters, logger), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: apiSrv, ReadHeaderTimeout: 10 * time.Second}
 	if _, err := fmt.Fprintf(stdout, "allium: serving the API on %s\n", ln.Addr()); err != nil {
 		_ = ln.Close()
 		return fmt.Errorf("writing address: %w", err)
@@ -156,6 +167,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = p.Run(ctx) })
 	wg.Go(func() { _ = counters.Run(ctx) })
+	// Run ends the event streams when ctx is done, which lets Shutdown
+	// finish.
+	wg.Go(func() { _ = apiSrv.Run(ctx) })
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 

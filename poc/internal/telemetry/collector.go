@@ -63,7 +63,7 @@ type Config struct {
 	Logger *slog.Logger
 
 	// Now returns the current time, for Status.LastAttempt. Nil means
-	// time.Now. Tests set it to the fake Driver's clock, so that
+	// time.Now in UTC. Tests set it to the fake Driver's clock, so that
 	// LastAttempt and LastSample come from the same clock.
 	Now func() time.Time
 }
@@ -83,6 +83,10 @@ type Status struct {
 	// not. It is zero before the first read.
 	LastAttempt time.Time `json:"last_attempt"`
 }
+
+// utcNow is the default clock: the time in UTC, as samples are
+// stamped.
+func utcNow() time.Time { return time.Now().UTC() }
 
 // Stale reports whether the latest read failed, or none has
 // succeeded yet.
@@ -139,7 +143,7 @@ func New(cfg Config) (*Collector, error) {
 		cfg.Logger = slog.Default()
 	}
 	if cfg.Now == nil {
-		cfg.Now = time.Now
+		cfg.Now = utcNow
 	}
 	c := &Collector{
 		cfg:     cfg,

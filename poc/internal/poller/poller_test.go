@@ -220,3 +220,37 @@ func TestRun(t *testing.T) {
 		t.Fatal("Run did not return after cancel")
 	}
 }
+
+func TestNext(t *testing.T) {
+	_, drivers := setup(t)
+	p := poller.New(poller.Config{Drivers: drivers})
+	ch := p.Next()
+	if p.Next() != ch {
+		t.Error("Next changed with no pass in between")
+	}
+	select {
+	case <-ch:
+		t.Fatal("Next closed before any pass")
+	default:
+	}
+	s := p.Poll(context.Background())
+	select {
+	case <-ch:
+	default:
+		t.Fatal("Next not closed by a pass")
+	}
+	if p.Latest() != s {
+		t.Error("Latest is not the pass that closed Next")
+	}
+	ch2 := p.Next()
+	select {
+	case <-ch2:
+		t.Fatal("a new Next is already closed")
+	default:
+	}
+	p.Poll(context.Background())
+	<-ch2
+	if p.Latest().Seq != 2 {
+		t.Errorf("Latest().Seq = %d, want 2", p.Latest().Seq)
+	}
+}
