@@ -3,7 +3,9 @@
 // It polls the SONiC switches given by -switches, compares what it
 // finds with the Intended topology from -topology (a sonic-lab
 // topology.yml), and serves the result over the northbound API
-// (docs/api.md) on -listen. It runs until it receives an interrupt or
+// (docs/api.md) on -listen. It also polls each switch's counters every
+// -counter-poll and keeps -history of them; the API does not serve
+// them yet (#31). It runs until it receives an interrupt or
 // termination signal, then exits cleanly.
 //
 // With no -switches it serves an empty network.
@@ -31,6 +33,7 @@ import (
 	"github.com/dtalayco/allium/poc/internal/intent"
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/poller"
+	"github.com/dtalayco/allium/poc/internal/telemetry"
 )
 
 // version is set at build time with
@@ -64,7 +67,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print version and exit")
 	listen := fs.String("listen", ":8080", "`address` to serve the API on")
-	interval := fs.Duration("poll", poller.DefaultInterval, "poll `interval`")
+	interval := fs.Duration("poll", poller.DefaultInterval, "topology poll `interval`")
+	counterInterval := fs.Duration("counter-poll", telemetry.DefaultInterval, "counter poll `interval`, per switch")
+	history := fs.Duration("history", telemetry.DefaultHistory, "how much counter `history` to keep per Interface")
 	switches := fs.String("switches", "",
 		"SONiC switches to manage, as space-separated `name=host:port` pairs (the port of each switch's Redis)")
 	topology := fs.String("topology", "", "sonic-lab topology.yml `file` to use as the Intended topology")
@@ -124,6 +129,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		Logger:  logger,
 	})
 
+	counters, err := telemetry.New(telemetry.Config{
+		Drivers:  drivers,
+		Interval: *counterInterval,
+		History:  *history,
+		Logger:   logger,
+	})
+	if err != nil {
+		return err
+	}
+
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return fmt.Errorf("listening: %w", err)
@@ -138,6 +153,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	defer cancel()
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = p.Run(ctx) })
+	wg.Go(func() { _ = counters.Run(ctx) })
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 

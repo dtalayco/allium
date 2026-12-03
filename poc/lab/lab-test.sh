@@ -29,7 +29,7 @@ rm -rf "$bin"
 mkdir -p "$bin"
 
 # Packages with lab tests. Add a package here when it gains one.
-pkgs="./internal/driver/sonic ./internal/discovery ./internal/intent ./internal/poller"
+pkgs="./internal/driver/sonic ./internal/discovery ./internal/intent ./internal/poller ./internal/telemetry"
 
 cd "$here/.."
 for pkg in $pkgs; do
