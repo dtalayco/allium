@@ -233,6 +233,36 @@ func (n *Network) AddCounters(i model.InterfaceID, delta model.Counters) error {
 	return nil
 }
 
+// ResetCounters sets an Interface's counters back to zero, as
+// clearing counters on a switch does (sonic-clear counters). The
+// next sample is then lower than the one before it, which rate code
+// must treat as a reset rather than as a negative or huge rate.
+func (n *Network) ResetCounters(i model.InterfaceID) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f, err := n.lookup(i)
+	if err != nil {
+		return fmt.Errorf("resetting counters: %w", err)
+	}
+	f.counters = model.Counters{}
+	return nil
+}
+
+// ResetDeviceCounters sets every Interface's counters on a Device back
+// to zero, as a Device restart does.
+func (n *Network) ResetDeviceCounters(id model.DeviceID) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	ifs, ok := n.devices[id]
+	if !ok {
+		return fmt.Errorf("resetting counters: no such device %s", id)
+	}
+	for _, f := range ifs {
+		f.counters = model.Counters{}
+	}
+	return nil
+}
+
 // SetNeighbor makes Interface i report nb over LLDP, whatever the
 // cabling and oper state. nb.LocalInterface is set to i's name. The
 // remote end need not exist in the Network, but it must be a valid
