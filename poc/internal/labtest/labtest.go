@@ -5,6 +5,8 @@
 //   - ALLIUM_LAB_SWITCHES: "leaf1=172.18.0.8:6380 leaf2=..."
 //   - ALLIUM_LAB_TOPOLOGY: path to the lab's topology.yml
 //   - ALLIUM_LAB_WEBMESH: the webmesh API's base URL
+//   - ALLIUM_LAB_TRAFFIC: "<from> <to>", two hosts between which
+//     lab-test.sh keeps pings flowing while the tests run
 //
 // Without them, the helpers skip the test, so lab tests are skipped
 // by go test ./....
@@ -71,6 +73,24 @@ func SwitchLinks(t *testing.T) []model.Link {
 		}
 	}
 	return links
+}
+
+// Traffic returns the hosts lab-test.sh sends traffic between while
+// the tests run, or skips t. lab-test.sh sends 1400-byte pings every
+// 10 ms, from one host to the other and back. In the lab that
+// measured about 80 KB/s each way; background traffic, such as LLDP
+// and BGP, is under 1 KB/s.
+func Traffic(t *testing.T) (from, to model.DeviceID) {
+	t.Helper()
+	spec := os.Getenv("ALLIUM_LAB_TRAFFIC")
+	if spec == "" {
+		t.Skip("ALLIUM_LAB_TRAFFIC not set; run 'make lab-test' with the lab up")
+	}
+	f := strings.Fields(spec)
+	if len(f) != 2 {
+		t.Fatalf("bad ALLIUM_LAB_TRAFFIC %q, want \"<from> <to>\"", spec)
+	}
+	return model.DeviceID(f[0]), model.DeviceID(f[1])
 }
 
 // webmeshClient bounds each webmesh request, so a hung webmesh fails

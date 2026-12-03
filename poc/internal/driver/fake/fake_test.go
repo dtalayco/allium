@@ -270,6 +270,71 @@ func TestCounters(t *testing.T) {
 	}
 }
 
+func TestResetCounters(t *testing.T) {
+	n := load2x4(t)
+	leaf, spine := ifc("leaf1", "Ethernet0"), ifc("spine1", "Ethernet0")
+	ld, sd := drv(t, n, "leaf1"), drv(t, n, "spine1")
+	if err := n.AddTraffic(leaf, 1500, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.AddTraffic(ifc("leaf1", "Ethernet4"), 700, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.AddCounters(leaf, model.Counters{InErrors: 3}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Resetting one Interface clears all of its counters, and only its.
+	if err := n.ResetCounters(leaf); err != nil {
+		t.Fatal(err)
+	}
+	lc, _ := ld.Counters(context.Background())
+	if got := lc["Ethernet0"]; got != (model.Counters{Time: got.Time}) {
+		t.Errorf("leaf1:Ethernet0 after reset = %+v, want zero", got)
+	}
+	if got := lc["Ethernet4"].OutOctets; got != 700 {
+		t.Errorf("leaf1:Ethernet4 OutOctets = %d, want 700 (not reset)", got)
+	}
+	sc, _ := sd.Counters(context.Background())
+	if got := sc["Ethernet0"].InOctets; got != 1500 {
+		t.Errorf("peer spine1:Ethernet0 InOctets = %d, want 1500 (not reset)", got)
+	}
+
+	// Counting starts again from zero.
+	if err := n.AddTraffic(leaf, 100, 1); err != nil {
+		t.Fatal(err)
+	}
+	lc, _ = ld.Counters(context.Background())
+	if got := lc["Ethernet0"].OutOctets; got != 100 {
+		t.Errorf("OutOctets after reset and more traffic = %d, want 100", got)
+	}
+
+	// Resetting a Device clears every Interface on it, and no other.
+	if err := n.ResetDeviceCounters("leaf1"); err != nil {
+		t.Fatal(err)
+	}
+	lc, _ = ld.Counters(context.Background())
+	for name, c := range lc {
+		if c != (model.Counters{Time: c.Time}) {
+			t.Errorf("leaf1:%s after device reset = %+v, want zero", name, c)
+		}
+	}
+	sc, _ = sd.Counters(context.Background())
+	if got := sc["Ethernet0"].InOctets; got != 1600 {
+		t.Errorf("spine1:Ethernet0 InOctets = %d, want 1600 (not reset)", got)
+	}
+
+	if err := n.ResetCounters(spine); err != nil {
+		t.Errorf("ResetCounters(%s): %v", spine, err)
+	}
+	if err := n.ResetCounters(ifc("leaf1", "Ethernet99")); err == nil {
+		t.Error("ResetCounters on unknown Interface succeeded")
+	}
+	if err := n.ResetDeviceCounters("leaf9"); err == nil {
+		t.Error("ResetDeviceCounters on unknown Device succeeded")
+	}
+}
+
 func TestAddTrafficErrors(t *testing.T) {
 	n := load2x4(t)
 	l := mustLink(t, ifc("leaf1", "Ethernet0"), ifc("spine1", "Ethernet0"))
