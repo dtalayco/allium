@@ -185,6 +185,17 @@ func TestRunServesAPI(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	// The counter Collector is wired in: /links says when its rates
+	// are from.
+	resp, err := client.Get("http://" + addr + "/api/v1/links")
+	if err != nil {
+		t.Fatalf("GET /api/v1/links: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"rates_at"`) {
+		t.Errorf("GET /api/v1/links: status %d, body %s; want 200 with rates_at", resp.StatusCode, body)
+	}
 
 	cancel()
 	select {

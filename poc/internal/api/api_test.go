@@ -69,7 +69,7 @@ func newPoller(t *testing.T, n *fake.Network, intended *model.Topology) *poller.
 func get(t *testing.T, src api.Source, method, path string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	api.New(src, nil).ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+	api.New(src, nil, nil).ServeHTTP(rec, httptest.NewRequest(method, path, nil))
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("%s %s: Content-Type = %q, want application/json", method, path, ct)
 	}
