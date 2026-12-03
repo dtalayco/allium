@@ -68,12 +68,13 @@ Clean up with `make topo-down`.
 |---|---|
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
 | M1: Read the network | Done; lessons in `doc/poc-notes/m1-read-the-network.md`. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), they are compared with the Intended topology from `topology.yml` (#9), and the API serves the result (#10). |
-| M2: Telemetry | In progress. The SONiC Driver reads port counters (#19), and the controller polls them and keeps a short history (#29). In review: rates (#30). Not started: API (#31), event stream (#32). |
+| M2: Telemetry | Done; lessons in `doc/poc-notes/m2-telemetry.md`. The SONiC Driver reads port counters (#19), the controller polls them per switch and keeps a short history (#29), computes Interface and Link rates (#30), serves them with history (#31), and streams topology and rates as server-sent events (#32). |
 | M3–M5 | Not started. |
 
 The `allium` binary polls the switches, builds Discovered State,
 compares it with intent and serves it over the API. It also polls
-counters, but doesn't serve them yet, and has no UI.
+counters and serves rates, history and an event stream. It has no UI
+yet.
 
 ## Layout
 
@@ -250,7 +251,10 @@ The API serves the latest pass:
 | `/api/v1/devices/{name}` | One switch's Interfaces, their discovered and intended peers, and its problems |
 | `/api/v1/links` | Discovered Links, and the neighbor reports that didn't become Links |
 | `/api/v1/diff` | Everything wrong: switch errors, inconsistencies and discrepancies |
+| `/api/v1/devices/{name}/interfaces/{iface}/history` | One Interface's counter samples, with rates |
+| `/api/v1/events` | Server-sent events: the topology after each pass, and Link rates every second |
 
+`/links` and `/devices/{name}` also carry rates (see below).
 `docs/api.md` has the details.
 
 Changes show up within a pass or two:
@@ -282,7 +286,13 @@ counters every `-counter-poll` (1 s by default):
   refresh and a counter reset are handled. A down Link, or a switch
   with stale samples, has no rates.
 
-The API doesn't serve counters or rates yet (#31).
+The API serves the rates in `/links` and `/devices/{name}`, the
+history per Interface, and Link rates on the event stream every
+`-event-rates` (1 s by default). To watch the stream:
+
+```sh
+curl -N localhost:8080/api/v1/events
+```
 
 The controller keeps no state across restarts, and has no UI yet
 (M3).
