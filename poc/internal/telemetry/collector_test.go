@@ -25,26 +25,43 @@ func ifc(dev, name string) model.InterfaceID {
 	return model.InterfaceID{Device: model.DeviceID(dev), Name: name}
 }
 
-// setup loads the fake network with a clock that the returned
-// function advances by one second.
-func setup(t *testing.T) (*fake.Network, []driver.Driver, func()) {
+func mustNew(t *testing.T, cfg telemetry.Config) *telemetry.Collector {
+	t.Helper()
+	c, err := telemetry.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// clock is the fake network's clock, which tick advances by one
+// second.
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) tick() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(time.Second)
+}
+
+// setup loads the fake network with a fake clock.
+func setup(t *testing.T) (*fake.Network, []driver.Driver, *clock) {
 	t.Helper()
 	n, err := fake.LoadFile(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var mu sync.Mutex
-	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
-	n.SetClock(func() time.Time {
-		mu.Lock()
-		defer mu.Unlock()
-		return now
-	})
-	tick := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		now = now.Add(time.Second)
-	}
+	clk := &clock{now: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)}
+	n.SetClock(clk.Now)
 	var drivers []driver.Driver
 	for _, id := range n.Devices() {
 		d, err := n.Driver(id)
@@ -54,7 +71,7 @@ func setup(t *testing.T) (*fake.Network, []driver.Driver, func()) {
 		t.Cleanup(func() { _ = d.Close() })
 		drivers = append(drivers, d)
 	}
-	return n, drivers, tick
+	return n, drivers, clk
 }
 
 func octets(h []model.Counters) []uint64 {
@@ -66,9 +83,9 @@ func octets(h []model.Counters) []uint64 {
 }
 
 func TestHistoryWraps(t *testing.T) {
-	n, drivers, tick := setup(t)
+	n, drivers, clk := setup(t)
 	// Room for 4 samples.
-	c := telemetry.New(telemetry.Config{Drivers: drivers, Interval: time.Second, History: 3 * time.Second})
+	c := mustNew(t, telemetry.Config{Drivers: drivers, Interval: time.Second, History: 3 * time.Second, Now: clk.Now})
 	leaf := ifc("leaf1", "Ethernet0")
 
 	if h := c.History(leaf); len(h) != 0 {
@@ -86,7 +103,7 @@ func TestHistoryWraps(t *testing.T) {
 			if err := n.AddTraffic(leaf, 100, 1); err != nil {
 				t.Fatal(err)
 			}
-			tick()
+			clk.tick()
 		}
 		c.Poll(context.Background())
 	}
@@ -104,8 +121,8 @@ func TestHistoryWraps(t *testing.T) {
 		t.Errorf("Latest = %+v, %v; want the newest sample %+v", last, ok, h[len(h)-1])
 	}
 	s, ok := c.Status("leaf1")
-	if !ok || s.Stale() || !s.LastSample.Equal(last.Time) || s.LastAttempt.IsZero() {
-		t.Errorf("Status = %+v, %v; want current, last sample at %v", s, ok, last.Time)
+	if !ok || s.Stale() || !s.LastSample.Equal(last.Time) || !s.LastAttempt.Equal(last.Time) {
+		t.Errorf("Status = %+v, %v; want current, last sample and attempt at %v", s, ok, last.Time)
 	}
 
 	// The history is a copy.
@@ -120,10 +137,11 @@ func TestHistoryWraps(t *testing.T) {
 }
 
 func TestUnreachableIsStale(t *testing.T) {
-	n, drivers, tick := setup(t)
+	n, drivers, clk := setup(t)
 	var logs bytes.Buffer
-	c := telemetry.New(telemetry.Config{
+	c := mustNew(t, telemetry.Config{
 		Drivers: drivers,
+		Now:     clk.Now,
 		Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	leaf := ifc("leaf1", "Ethernet0")
@@ -134,15 +152,15 @@ func TestUnreachableIsStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 3 {
-		tick()
+		clk.tick()
 		c.Poll(context.Background())
 	}
 	s, _ := c.Status("leaf1")
 	if !s.Stale() || !errors.Is(s.Err, driver.ErrUnreachable) {
 		t.Errorf("Status = %+v, want stale with ErrUnreachable", s)
 	}
-	if !s.LastSample.Equal(good.LastSample) || !s.LastAttempt.After(good.LastAttempt) {
-		t.Errorf("Status = %+v, want the last good sample kept (%v) and a later attempt", s, good.LastSample)
+	if !s.LastSample.Equal(good.LastSample) || !s.LastAttempt.Equal(good.LastSample.Add(3*time.Second)) {
+		t.Errorf("Status = %+v, want the last good sample kept (%v) and the attempt 3 s later", s, good.LastSample)
 	}
 	if got := len(c.History(leaf)); got != 1 {
 		t.Errorf("leaf1 history has %d samples, want the 1 from before", got)
@@ -154,7 +172,7 @@ func TestUnreachableIsStale(t *testing.T) {
 	if err := n.SetUnreachable("leaf1", false); err != nil {
 		t.Fatal(err)
 	}
-	tick()
+	clk.tick()
 	c.Poll(context.Background())
 	if s, _ := c.Status("leaf1"); s.Stale() || s.Err != nil {
 		t.Errorf("Status after recovery = %+v, want current", s)
@@ -174,7 +192,7 @@ func TestUnreachableIsStale(t *testing.T) {
 
 func TestUnknown(t *testing.T) {
 	_, drivers, _ := setup(t)
-	c := telemetry.New(telemetry.Config{Drivers: drivers})
+	c := mustNew(t, telemetry.Config{Drivers: drivers})
 	c.Poll(context.Background())
 	if _, ok := c.Status("leaf9"); ok {
 		t.Error("Status of an unknown Device: ok = true")
@@ -219,7 +237,7 @@ func TestRunSlowDevice(t *testing.T) {
 			drivers[i] = stalled{Driver: d, release: release}
 		}
 	}
-	c := telemetry.New(telemetry.Config{Drivers: drivers, Interval: 10 * time.Millisecond, History: time.Second})
+	c := mustNew(t, telemetry.Config{Drivers: drivers, Interval: telemetry.MinInterval, History: time.Second})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
@@ -273,7 +291,7 @@ func TestRunCancelNotAFailure(t *testing.T) {
 	for i, d := range drivers {
 		drivers[i] = stalled{Driver: d, release: make(chan struct{})}
 	}
-	c := telemetry.New(telemetry.Config{Drivers: drivers[:1]})
+	c := mustNew(t, telemetry.Config{Drivers: drivers[:1]})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
@@ -285,5 +303,25 @@ func TestRunCancelNotAFailure(t *testing.T) {
 	s, _ := c.Status(drivers[0].Device())
 	if s.Err != nil || !s.LastAttempt.IsZero() {
 		t.Errorf("Status after cancel = %+v, want no attempt recorded", s)
+	}
+}
+
+func TestNewLimits(t *testing.T) {
+	_, drivers, _ := setup(t)
+	for _, cfg := range []telemetry.Config{
+		{Interval: 10 * time.Millisecond},                      // below MinInterval
+		{Interval: -time.Second},                               // negative
+		{History: -time.Second},                                // negative
+		{Interval: 100 * time.Millisecond, History: time.Hour}, // 36,001 samples
+	} {
+		cfg.Drivers = drivers
+		if _, err := telemetry.New(cfg); err == nil {
+			t.Errorf("New(Interval %v, History %v) succeeded, want an error", cfg.Interval, cfg.History)
+		}
+	}
+	// The largest allowed: exactly MaxSamples.
+	cfg := telemetry.Config{Drivers: drivers, Interval: time.Second, History: (telemetry.MaxSamples - 1) * time.Second}
+	if _, err := telemetry.New(cfg); err != nil {
+		t.Errorf("New with MaxSamples samples: %v", err)
 	}
 }

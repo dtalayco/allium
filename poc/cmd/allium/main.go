@@ -129,12 +129,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		Logger:  logger,
 	})
 
-	counters := telemetry.New(telemetry.Config{
+	counters, err := telemetry.New(telemetry.Config{
 		Drivers:  drivers,
 		Interval: *counterInterval,
 		History:  *history,
 		Logger:   logger,
 	})
+	if err != nil {
+		return err
+	}
 
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {

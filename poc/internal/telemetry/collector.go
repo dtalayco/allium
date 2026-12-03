@@ -10,6 +10,7 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -20,10 +21,18 @@ import (
 	"github.com/dtalayco/allium/poc/internal/model"
 )
 
-// Defaults for Config.
+// Defaults and limits for Config.
 const (
 	DefaultInterval = 1 * time.Second
 	DefaultHistory  = 5 * time.Minute
+
+	// MinInterval is the shortest Interval New accepts. SONiC
+	// refreshes counters about once a second, so polling faster than
+	// this gains nothing, and it bounds the history's memory.
+	MinInterval = 100 * time.Millisecond
+
+	// MaxSamples is the most samples New keeps per Interface.
+	MaxSamples = 10_000
 )
 
 // Config configures a Collector.
@@ -46,6 +55,11 @@ type Config struct {
 	// Logger receives a Device's read failures and recoveries, once
 	// per change. Nil means slog.Default().
 	Logger *slog.Logger
+
+	// Now returns the current time, for Status.LastAttempt. Nil means
+	// time.Now. Tests set it to the fake Driver's clock, so that
+	// LastAttempt and LastSample come from the same clock.
+	Now func() time.Time
 }
 
 // Status is the state of one Device's counter polling.
@@ -86,26 +100,41 @@ type device struct {
 }
 
 // New returns a Collector. It does not start polling; call Run or
-// Poll.
-func New(cfg Config) *Collector {
-	if cfg.Interval <= 0 {
+// Poll. It returns an error if Interval is below MinInterval, or if
+// History would need more than MaxSamples samples per Interface.
+func New(cfg Config) (*Collector, error) {
+	if cfg.Interval == 0 {
 		cfg.Interval = DefaultInterval
 	}
-	if cfg.History <= 0 {
+	if cfg.History == 0 {
 		cfg.History = DefaultHistory
+	}
+	if cfg.Interval < MinInterval {
+		return nil, fmt.Errorf("telemetry: counter poll interval %v is below the minimum, %v", cfg.Interval, MinInterval)
+	}
+	if cfg.History < 0 {
+		return nil, fmt.Errorf("telemetry: negative history %v", cfg.History)
+	}
+	size := cfg.History/cfg.Interval + 1
+	if size > MaxSamples {
+		return nil, fmt.Errorf("telemetry: %v of history at %v needs %d samples per Interface; the most is %d",
+			cfg.History, cfg.Interval, size, MaxSamples)
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	c := &Collector{
 		cfg:     cfg,
-		size:    int(cfg.History/cfg.Interval) + 1,
+		size:    int(size),
 		devices: make(map[model.DeviceID]*device, len(cfg.Drivers)),
 	}
 	for _, d := range cfg.Drivers {
 		c.devices[d.Device()] = &device{d: d, ifs: map[string]*ring{}}
 	}
-	return c
+	return c, nil
 }
 
 // Run polls each Device every Interval, each in its own goroutine,
@@ -149,7 +178,7 @@ func (c *Collector) read(ctx context.Context, dev *device) {
 	if ctx.Err() != nil {
 		return // shutting down; not a Device failure
 	}
-	now := time.Now()
+	now := c.cfg.Now()
 
 	dev.mu.Lock()
 	defer dev.mu.Unlock()

@@ -36,7 +36,7 @@ func TestLabCollector(t *testing.T) {
 		t.Cleanup(func() { _ = d.Close() })
 		drivers = append(drivers, d)
 	}
-	c := telemetry.New(telemetry.Config{Drivers: drivers, Interval: time.Second, History: time.Minute})
+	c := mustNew(t, telemetry.Config{Drivers: drivers, Interval: time.Second, History: time.Minute})
 	ctx, cancel := context.WithTimeout(context.Background(), 5500*time.Millisecond)
 	defer cancel()
 	_ = c.Run(ctx)
