@@ -5,8 +5,8 @@
 // topology.yml), and serves the result over the northbound API
 // (docs/api.md) on -listen. It also polls each switch's counters every
 // -counter-poll, keeps -history of them, and computes rates over
-// -rate-window; the API does not serve them yet (#31). It runs until it receives an interrupt or
-// termination signal, then exits cleanly.
+// -rate-window; the API does not serve them yet (#31). It runs until
+// it receives an interrupt or termination signal, then exits cleanly.
 //
 // With no -switches it serves an empty network.
 package main

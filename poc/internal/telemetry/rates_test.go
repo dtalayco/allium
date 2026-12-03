@@ -14,10 +14,14 @@ var t0 = time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 
 // samples returns one sample a second from t0, with OutOctets set to
 // each of vals.
-func samples(vals ...uint64) []model.Counters {
+func samples(vals ...uint64) []model.Counters { return spaced(time.Second, vals...) }
+
+// spaced returns one sample every d from t0, with OutOctets set to
+// each of vals.
+func spaced(d time.Duration, vals ...uint64) []model.Counters {
 	var h []model.Counters
 	for i, v := range vals {
-		h = append(h, model.Counters{OutOctets: v, Time: t0.Add(time.Duration(i) * time.Second)})
+		h = append(h, model.Counters{OutOctets: v, Time: t0.Add(time.Duration(i) * d)})
 	}
 	return h
 }
@@ -52,6 +56,9 @@ func TestWindowRates(t *testing.T) {
 		// (700-200)/4 s.
 		{name: "missed refresh at the oldest end", h: samples(0, 100, 200, 200, 400, 500, 600, 700),
 			window: 4 * time.Second, ok: true, bps: 800, from: 2, to: 7},
+		// Two seconds apart, a repeat is idle, not a missed refresh.
+		{name: "slow polls keep the newest sample", h: spaced(2*time.Second, 0, 200, 400, 400),
+			window: 5 * time.Second, ok: true, bps: 8 * 50, from: 1, to: 3},
 		{name: "reset is no rate", h: samples(100, 200, 300, 50), window: 5 * time.Second},
 		{name: "rates restart after a reset", h: samples(100, 200, 300, 50, 150),
 			window: 5 * time.Second, ok: true, bps: 800, from: 3, to: 4},
@@ -332,5 +339,33 @@ func TestLinkRates(t *testing.T) {
 	lr = c.LinkRates(l, op)
 	if lr.AB.Sent != nil || lr.AB.Received != nil || lr.BA.Sent != nil || lr.BA.Received != nil {
 		t.Errorf("Link down: LinkRates = %+v, want no rates", lr)
+	}
+}
+
+// With polls further apart than the refresh period, a repeat means
+// the Interface was idle, not that a read missed a refresh, so the
+// newest sample is kept: the rate falls once traffic stops.
+func TestCollectorRatesSlowPoll(t *testing.T) {
+	n, drivers, clk := setup(t)
+	c := mustNew(t, telemetry.Config{Drivers: drivers, Interval: 2 * time.Second, Window: 5 * time.Second, Now: clk.Now})
+	leaf := ifc("leaf1", "Ethernet0")
+	c.Poll(context.Background())
+	poll2s := func(octets uint64) {
+		if octets > 0 {
+			if err := n.AddTraffic(leaf, octets, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clk.tick()
+		poll(c, clk, 1, nil)
+	}
+	poll2s(200) // 100 B/s
+	poll2s(200)
+	poll2s(0) // stopped
+	// Samples at 0, 2, 4, 6 s: 0, 200, 400, 400 octets. The window
+	// holds 2 to 6 s.
+	r, ok := c.Rates(leaf)
+	if !ok || r.OutBps != 8*50 || r.To.Sub(r.From) != 4*time.Second {
+		t.Errorf("Rates = %+v, %v; want 400 b/s over 2 to 6 s", r, ok)
 	}
 }

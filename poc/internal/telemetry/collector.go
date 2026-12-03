@@ -53,8 +53,9 @@ type Config struct {
 	History time.Duration
 
 	// Window is how far back rates look (see WindowRates). Zero
-	// means DefaultWindow, or History if that is shorter. It must be at least Interval, so that it
-	// spans two samples, and at most History.
+	// means DefaultWindow, or History if that is shorter. It must be
+	// at least twice Interval, so that a read that runs a little late
+	// still leaves two samples in it, and at most History.
 	Window time.Duration
 
 	// Logger receives a Device's read failures and recoveries, once
@@ -108,7 +109,7 @@ type device struct {
 // New returns a Collector. It does not start polling; call Run or
 // Poll. It returns an error if Interval is below MinInterval, if
 // History would need more than MaxSamples samples per Interface, or
-// if Window is not between Interval and History.
+// if Window is not between twice Interval and History.
 func New(cfg Config) (*Collector, error) {
 	if cfg.Interval == 0 {
 		cfg.Interval = DefaultInterval
@@ -125,9 +126,9 @@ func New(cfg Config) (*Collector, error) {
 	if cfg.History < 0 {
 		return nil, fmt.Errorf("telemetry: negative history %v", cfg.History)
 	}
-	if cfg.Window < cfg.Interval || cfg.Window > cfg.History {
-		return nil, fmt.Errorf("telemetry: rate window %v must be between the poll interval %v and the history %v",
-			cfg.Window, cfg.Interval, cfg.History)
+	if cfg.Window < 2*cfg.Interval || cfg.Window > cfg.History {
+		return nil, fmt.Errorf("telemetry: rate window %v must be between twice the poll interval (%v) and the history (%v)",
+			cfg.Window, 2*cfg.Interval, cfg.History)
 	}
 	size := cfg.History/cfg.Interval + 1
 	if size > MaxSamples {
@@ -281,7 +282,10 @@ func (c *Collector) Rates(i model.InterfaceID) (r Rates, ok bool) {
 	if dev.status.Stale() || ring == nil || ring.read != dev.reads {
 		return Rates{}, false
 	}
-	return WindowRates(ring.all(), c.cfg.Window, max(c.cfg.Interval, RefreshPeriod))
+	// The tolerance is the Device's refresh period, not the poll
+	// interval: reads further apart than that always straddle a
+	// refresh, so a repeat between them means the Interface was idle.
+	return WindowRates(ring.all(), c.cfg.Window, RefreshPeriod)
 }
 
 // ring is a fixed-size buffer of samples that overwrites the oldest

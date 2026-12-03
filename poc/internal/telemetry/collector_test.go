@@ -314,6 +314,7 @@ func TestNewLimits(t *testing.T) {
 		{History: -time.Second},                                // negative
 		{Interval: 100 * time.Millisecond, History: time.Hour}, // 36,001 samples
 		{Interval: 2 * time.Second, Window: time.Second},       // window spans one sample
+		{Interval: 2 * time.Second, Window: 3 * time.Second},   // under twice the interval
 		{History: time.Minute, Window: 2 * time.Minute},        // window longer than history
 	} {
 		cfg.Drivers = drivers
