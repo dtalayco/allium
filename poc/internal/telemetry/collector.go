@@ -52,6 +52,12 @@ type Config struct {
 	// Zero means DefaultHistory.
 	History time.Duration
 
+	// Window is how far back rates look (see WindowRates). Zero
+	// means DefaultWindow, or History if that is shorter. It must be
+	// at least twice Interval, so that a read that runs a little late
+	// still leaves two samples in it, and at most History.
+	Window time.Duration
+
 	// Logger receives a Device's read failures and recoveries, once
 	// per change. Nil means slog.Default().
 	Logger *slog.Logger
@@ -97,11 +103,13 @@ type device struct {
 	mu     sync.RWMutex
 	status Status
 	ifs    map[string]*ring
+	reads  uint64 // successful reads so far
 }
 
 // New returns a Collector. It does not start polling; call Run or
-// Poll. It returns an error if Interval is below MinInterval, or if
-// History would need more than MaxSamples samples per Interface.
+// Poll. It returns an error if Interval is below MinInterval, if
+// History would need more than MaxSamples samples per Interface, or
+// if Window is not between twice Interval and History.
 func New(cfg Config) (*Collector, error) {
 	if cfg.Interval == 0 {
 		cfg.Interval = DefaultInterval
@@ -109,11 +117,18 @@ func New(cfg Config) (*Collector, error) {
 	if cfg.History == 0 {
 		cfg.History = DefaultHistory
 	}
+	if cfg.Window == 0 {
+		cfg.Window = min(DefaultWindow, cfg.History)
+	}
 	if cfg.Interval < MinInterval {
 		return nil, fmt.Errorf("telemetry: counter poll interval %v is below the minimum, %v", cfg.Interval, MinInterval)
 	}
 	if cfg.History < 0 {
 		return nil, fmt.Errorf("telemetry: negative history %v", cfg.History)
+	}
+	if cfg.Window < 2*cfg.Interval || cfg.Window > cfg.History {
+		return nil, fmt.Errorf("telemetry: rate window %v must be between twice the poll interval (%v) and the history (%v)",
+			cfg.Window, 2*cfg.Interval, cfg.History)
 	}
 	size := cfg.History/cfg.Interval + 1
 	if size > MaxSamples {
@@ -195,6 +210,7 @@ func (c *Collector) read(ctx context.Context, dev *device) {
 	if err != nil {
 		return
 	}
+	dev.reads++
 	for name, s := range cs {
 		r := dev.ifs[name]
 		if r == nil {
@@ -202,6 +218,7 @@ func (c *Collector) read(ctx context.Context, dev *device) {
 			dev.ifs[name] = r
 		}
 		r.add(s)
+		r.read = dev.reads
 		if s.Time.After(dev.status.LastSample) {
 			dev.status.LastSample = s.Time
 		}
@@ -250,12 +267,34 @@ func (c *Collector) Latest(i model.InterfaceID) (s model.Counters, ok bool) {
 	return dev.ifs[i.Name].latest()
 }
 
+// Rates returns an Interface's rates over the Window (see
+// WindowRates). ok is false if there are none: the Device's samples
+// are stale, the Interface was missing from its latest read, or there
+// are not yet two samples since the Interface's counters last reset.
+func (c *Collector) Rates(i model.InterfaceID) (r Rates, ok bool) {
+	dev := c.devices[i.Device]
+	if dev == nil {
+		return Rates{}, false
+	}
+	dev.mu.RLock()
+	defer dev.mu.RUnlock()
+	ring := dev.ifs[i.Name]
+	if dev.status.Stale() || ring == nil || ring.read != dev.reads {
+		return Rates{}, false
+	}
+	// The tolerance is the Device's refresh period, not the poll
+	// interval: reads further apart than that always straddle a
+	// refresh, so a repeat between them means the Interface was idle.
+	return WindowRates(ring.all(), c.cfg.Window, RefreshPeriod)
+}
+
 // ring is a fixed-size buffer of samples that overwrites the oldest
 // once full. A nil *ring is empty.
 type ring struct {
 	buf  []model.Counters
 	next int // where the next sample goes
 	full bool
+	read uint64 // the Device read that added the newest sample
 }
 
 func newRing(size int) *ring { return &ring{buf: make([]model.Counters, size)} }

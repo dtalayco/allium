@@ -4,9 +4,9 @@
 // finds with the Intended topology from -topology (a sonic-lab
 // topology.yml), and serves the result over the northbound API
 // (docs/api.md) on -listen. It also polls each switch's counters every
-// -counter-poll and keeps -history of them; the API does not serve
-// them yet (#31). It runs until it receives an interrupt or
-// termination signal, then exits cleanly.
+// -counter-poll, keeps -history of them, and computes rates over
+// -rate-window; the API does not serve them yet (#31). It runs until
+// it receives an interrupt or termination signal, then exits cleanly.
 //
 // With no -switches it serves an empty network.
 package main
@@ -70,6 +70,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	interval := fs.Duration("poll", poller.DefaultInterval, "topology poll `interval`")
 	counterInterval := fs.Duration("counter-poll", telemetry.DefaultInterval, "counter poll `interval`, per switch")
 	history := fs.Duration("history", telemetry.DefaultHistory, "how much counter `history` to keep per Interface")
+	window := fs.Duration("rate-window", telemetry.DefaultWindow, "`window` that counter rates are computed over")
 	switches := fs.String("switches", "",
 		"SONiC switches to manage, as space-separated `name=host:port` pairs (the port of each switch's Redis)")
 	topology := fs.String("topology", "", "sonic-lab topology.yml `file` to use as the Intended topology")
@@ -133,6 +134,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		Drivers:  drivers,
 		Interval: *counterInterval,
 		History:  *history,
+		Window:   *window,
 		Logger:   logger,
 	})
 	if err != nil {
