@@ -173,6 +173,10 @@ func TestErrors(t *testing.T) {
 			if err == nil || errors.Is(err, driver.ErrUnreachable) {
 				t.Errorf("Neighbors, %s fails: err = %v, want a non-Unreachable error", cmd, err)
 			}
+			_, err = d.Counters(ctx)
+			if cmd == "HGETALL" && (err == nil || errors.Is(err, driver.ErrUnreachable)) {
+				t.Errorf("Counters, %s fails: err = %v, want a non-Unreachable error", cmd, err)
+			}
 			_, err = d.ChassisID(ctx)
 			if cmd == "HGETALL" && (err == nil || errors.Is(err, driver.ErrUnreachable)) {
 				t.Errorf("ChassisID, %s fails: err = %v, want a non-Unreachable error", cmd, err)
@@ -223,13 +227,8 @@ func TestErrors(t *testing.T) {
 	})
 }
 
-// unsupported lists the Driver methods not implemented yet. #19
-// removes Counters.
-var unsupported = []string{"Counters"}
-
 func TestConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Target{
-		Unsupported: unsupported,
 		New: func(t *testing.T) driver.Driver {
 			s := startLeaf1(t)
 			return newDriver(t, sonic.Config{Addr: s.Addr()})

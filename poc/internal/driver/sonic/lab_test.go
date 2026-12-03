@@ -21,8 +21,7 @@ func TestLab(t *testing.T) {
 		t.Run(string(cfg.Device), func(t *testing.T) {
 			t.Run("Interfaces", func(t *testing.T) { checkLabInterfaces(t, cfg) })
 			drivertest.Run(t, drivertest.Target{
-				Unsupported: unsupported,
-				New:         func(t *testing.T) driver.Driver { return newDriver(t, cfg) },
+				New: func(t *testing.T) driver.Driver { return newDriver(t, cfg) },
 				Unreachable: func(t *testing.T) driver.Driver {
 					host, _, err := net.SplitHostPort(addr)
 					if err != nil {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run the lab integration tests (TestLab*) against a running lab.
 # They get the switch addresses, the lab's topology.yml and the
-# webmesh API, which some tests use to flap Links.
+# webmesh API, which some tests use to flap Links. While they run,
+# one host pings another, so that counters move.
 #
 # The switches are reachable only from the lab's Docker network, so
 # this builds the test binaries for Linux and runs them in a
@@ -36,6 +37,21 @@ for pkg in $pkgs; do
 	CGO_ENABLED=0 GOOS=linux GOARCH=$arch go test -c -o "$bin/$name.test" "$pkg"
 done
 
+# Traffic for the counter tests: pings from the first host to the
+# last, both ways through the fabric, for as long as the tests run.
+# The deadline stops them if this script is killed before it can.
+hosts=$(awk '$1 ~ /^host/ && $2 ~ /^eth/ && $3 ~ /^[0-9.]+\// {print $1, $3}' "$lab_dir/addressing.txt")
+traffic_from=$(echo "$hosts" | head -1 | cut -d' ' -f1)
+traffic_to=$(echo "$hosts" | tail -1 | cut -d' ' -f1)
+traffic_ip=$(echo "$hosts" | tail -1 | cut -d' ' -f2 | cut -d/ -f1)
+stop_traffic() {
+	docker exec "$traffic_from" sh -c 'kill $(cat /tmp/allium-traffic.pid) 2>/dev/null; rm -f /tmp/allium-traffic.pid' || true
+}
+trap stop_traffic EXIT
+docker exec -d "$traffic_from" sh -c \
+	"echo \$\$ > /tmp/allium-traffic.pid; exec ping -q -i 0.01 -s 1400 -w 900 $traffic_ip"
+echo "Traffic: $traffic_from -> $traffic_to ($traffic_ip)"
+
 status=0
 for pkg in $pkgs; do
 	name=$(basename "$pkg")
@@ -44,6 +60,7 @@ for pkg in $pkgs; do
 		-e ALLIUM_LAB_SWITCHES="$switches" \
 		-e ALLIUM_LAB_TOPOLOGY=/lab/topology.yml \
 		-e ALLIUM_LAB_WEBMESH=http://webmesh:9090 \
+		-e ALLIUM_LAB_TRAFFIC="$traffic_from $traffic_to" \
 		-v "$lab_dir/topology.yml:/lab/topology.yml:ro" \
 		-v "$bin:/tests:ro" -w "/src/$pkg" -v "$PWD:/src:ro" \
 		"$image" "/tests/$name.test" -test.run '^TestLab' -test.v || status=1

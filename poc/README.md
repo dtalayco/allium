@@ -68,7 +68,8 @@ Clean up with `make topo-down`.
 |---|---|
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
 | M1: Read the network | Done; lessons in `doc/poc-notes/m1-read-the-network.md`. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), they are compared with the Intended topology from `topology.yml` (#9), and the API serves the result (#10). |
-| M2–M5 | Not started. SONiC Driver counters are #19. |
+| M2: Telemetry | In progress. The SONiC Driver reads port counters (#19). |
+| M3–M5 | Not started. |
 
 The `allium` binary polls the switches, builds Discovered State,
 compares it with intent and serves it over the API. There are no

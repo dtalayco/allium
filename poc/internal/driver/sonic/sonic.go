@@ -13,8 +13,8 @@
 // ChassisMap shared by all SONiC Drivers maps chassis IDs to
 // DeviceIDs. LearnChassis fills it.
 //
-// So far the Driver implements Interfaces and Neighbors. Counters
-// returns an error wrapping errors.ErrUnsupported.
+// Counters come from COUNTERS_DB, which SONiC fills only while port
+// counter polling is on (assumption A1).
 package sonic
 
 import (
@@ -262,19 +262,4 @@ func state(s string) string {
 		return s
 	}
 	return ""
-}
-
-// Counters is not implemented yet. It returns an error wrapping
-// errors.ErrUnsupported.
-func (d *Driver) Counters(ctx context.Context) (map[string]model.Counters, error) {
-	return nil, d.unsupported(ctx, "counters")
-}
-
-func (d *Driver) unsupported(ctx context.Context, op string) error {
-	_, cancel, err := d.begin(ctx, op)
-	if err != nil {
-		return err
-	}
-	cancel()
-	return fmt.Errorf("sonic device %s: %s: %w", d.id, op, errors.ErrUnsupported)
 }

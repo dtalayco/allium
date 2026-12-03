@@ -14,12 +14,12 @@ import (
 
 // Chassis IDs in the recorded data.
 const (
-	leaf1Chassis  = "3e:a0:94:cc:1b:e5"
-	spine1Chassis = "26:cd:88:d3:df:85"
-	spine2Chassis = "de:f1:21:d7:30:3a"
-	leaf2Chassis  = "1a:11:32:0f:ea:02"
-	leaf3Chassis  = "7e:36:d8:c1:1f:a8"
-	leaf4Chassis  = "aa:88:cc:3f:89:ef"
+	leaf1Chassis  = "4e:a9:5c:67:d5:54"
+	spine1Chassis = "be:f0:39:39:92:9c"
+	spine2Chassis = "02:ae:68:92:00:84"
+	leaf2Chassis  = "4e:be:62:e5:96:53"
+	leaf3Chassis  = "76:4b:8b:89:ba:c1"
+	leaf4Chassis  = "42:fc:35:15:b2:8d"
 )
 
 // startRecorded serves testdata/<name>.json.
