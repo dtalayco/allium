@@ -24,8 +24,11 @@ the repo.*
 - *Proof of concept:* outlined in [poc.md](poc.md) (Go, in `poc/`,
   against mestery/sonic-lab). It is built by an executor agent and a
   reviewer agent, coordinated through GitHub issues and pull requests,
-  with conventions in `CLAUDE.md`. Work is on the `poc1` branch. The
-  POC absorbs the SONiC southbound and composition-check spikes from
+  with conventions in `CLAUDE.md`. M0 and M1 are done; M2
+  (telemetry) is next. POC work now goes through the `poc-dev`
+  integration branch: the reviewer merges feature pull requests into
+  it, and the human merges `poc-dev` into `main` at each milestone
+  gate. The POC absorbs the SONiC southbound and composition-check spikes from
   Phase 6.
 
 **Done recently**
@@ -73,8 +76,8 @@ the repo.*
   of subsystem designs.
 
 **Next actions**
-0. POC: create the M0 and M1 issues, then start the executor and
-   reviewer agents (see poc.md).
+0. POC: restart the executor and reviewer agents on `poc-dev` for M2
+   (see CLAUDE.md).
 1. Review the draft of `model/composition.md` (Phase 1). Its key
    claims are that many end-to-end properties decompose into local
    checks plus link contracts, and that Treatment grows from the
