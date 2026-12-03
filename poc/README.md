@@ -68,7 +68,7 @@ Clean up with `make topo-down`.
 |---|---|
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
 | M1: Read the network | Done; lessons in `doc/poc-notes/m1-read-the-network.md`. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), they are compared with the Intended topology from `topology.yml` (#9), and the API serves the result (#10). |
-| M2: Telemetry | In progress. The SONiC Driver reads port counters (#19), and the controller polls them and keeps a short history (#29). Not started: rates (#30), API (#31), event stream (#32). |
+| M2: Telemetry | In progress. The SONiC Driver reads port counters (#19), and the controller polls them and keeps a short history (#29). In review: rates (#30). Not started: API (#31), event stream (#32). |
 | M3–M5 | Not started. |
 
 The `allium` binary polls the switches, builds Discovered State,
@@ -83,7 +83,7 @@ counters, but doesn't serve them yet, and has no UI.
 | `docs/api.md` | Northbound API reference |
 | `internal/api` | Northbound HTTP/JSON API |
 | `internal/poller` | Periodic poll: discovery and diff, published as a snapshot |
-| `internal/telemetry` | Counter polling, per Device, with a short history per Interface |
+| `internal/telemetry` | Counter polling, per Device, with a short history per Interface; Interface and Link rates |
 | `internal/model` | Core model, with no SONiC-specific code |
 | `internal/driver` | Driver interface |
 | `internal/driver/fake` | Fake Driver and YAML test fixtures |
@@ -275,8 +275,14 @@ counters every `-counter-poll` (1 s by default):
 * When a switch's reads fail, its samples are marked stale and the
   history stops at the last good sample. The failure and the
   recovery are each logged once.
+* It computes rates per Interface (bits, packets, errors and discards
+  per second, in and out) over the last `-rate-window` (5 s by
+  default), and per Link in each direction, with utilization. See
+  `internal/telemetry/rates.go` for how a missed SONiC counter
+  refresh and a counter reset are handled. A down Link, or a switch
+  with stale samples, has no rates.
 
-The API doesn't serve counters yet (#31).
+The API doesn't serve counters or rates yet (#31).
 
 The controller keeps no state across restarts, and has no UI yet
 (M3).

@@ -313,10 +313,12 @@ func TestNewLimits(t *testing.T) {
 		{Interval: -time.Second},                               // negative
 		{History: -time.Second},                                // negative
 		{Interval: 100 * time.Millisecond, History: time.Hour}, // 36,001 samples
+		{Interval: 2 * time.Second, Window: time.Second},       // window spans one sample
+		{History: time.Minute, Window: 2 * time.Minute},        // window longer than history
 	} {
 		cfg.Drivers = drivers
 		if _, err := telemetry.New(cfg); err == nil {
-			t.Errorf("New(Interval %v, History %v) succeeded, want an error", cfg.Interval, cfg.History)
+			t.Errorf("New(Interval %v, History %v, Window %v) succeeded, want an error", cfg.Interval, cfg.History, cfg.Window)
 		}
 	}
 	// The largest allowed: exactly MaxSamples.

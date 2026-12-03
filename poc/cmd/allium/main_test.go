@@ -64,6 +64,7 @@ func TestRunBadArgs(t *testing.T) {
 		{"bad listen address", []string{"-listen", "256.0.0.1:x"}, false},
 		{"counter poll too fast", []string{"-counter-poll", "10ms"}, false},
 		{"too much history", []string{"-counter-poll", "100ms", "-history", "1h"}, false},
+		{"rate window longer than history", []string{"-history", "1m", "-rate-window", "2m"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
