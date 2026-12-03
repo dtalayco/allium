@@ -38,6 +38,11 @@ const (
 //   - A port with no statistics yet is absent from the result. SONiC
 //     creates them only once port counter polling is on (A1).
 //
+// The values are SAI's raw counters. They are not affected by
+// sonic-clear counters, which only saves a snapshot for show to
+// subtract, so they go back to zero only when a port is recreated or
+// the switch restarts.
+//
 // Every sample's Time is when the Driver read it. SONiC refreshes the
 // statistics once per polling interval (1 s in the lab) and records
 // no time of its own, so a sample may be up to one interval old.

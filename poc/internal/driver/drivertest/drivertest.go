@@ -62,12 +62,31 @@ var methods = []method{
 	}},
 	{"Counters", func(t *testing.T, ctx context.Context, d driver.Driver) error {
 		cs, err := d.Counters(ctx)
+		if err != nil {
+			return err
+		}
 		for name, c := range cs {
-			if err == nil && c.Time.IsZero() {
+			if c.Time.IsZero() {
 				t.Errorf("Counters[%q] has no Time", name)
 			}
 		}
-		return err
+		// Every key names an Interface. Not every Interface need have
+		// counters: a Device may not have them for a new port yet.
+		ifs, ierr := d.Interfaces(ctx)
+		if ierr != nil {
+			t.Errorf("Interfaces, after Counters succeeded: %v", ierr)
+			return nil
+		}
+		known := map[string]bool{}
+		for _, f := range ifs {
+			known[f.Name] = true
+		}
+		for name := range cs {
+			if !known[name] {
+				t.Errorf("Counters has %q, which Interfaces does not list", name)
+			}
+		}
+		return nil
 	}},
 }
 

@@ -44,13 +44,19 @@ hosts=$(awk '$1 ~ /^host/ && $2 ~ /^eth/ && $3 ~ /^[0-9.]+\// {print $1, $3}' "$
 traffic_from=$(echo "$hosts" | head -1 | cut -d' ' -f1)
 traffic_to=$(echo "$hosts" | tail -1 | cut -d' ' -f1)
 traffic_ip=$(echo "$hosts" | tail -1 | cut -d' ' -f2 | cut -d/ -f1)
-stop_traffic() {
-	docker exec "$traffic_from" sh -c 'kill $(cat /tmp/allium-traffic.pid) 2>/dev/null; rm -f /tmp/allium-traffic.pid' || true
-}
-trap stop_traffic EXIT
-docker exec -d "$traffic_from" sh -c \
-	"echo \$\$ > /tmp/allium-traffic.pid; exec ping -q -i 0.01 -s 1400 -w 900 $traffic_ip"
-echo "Traffic: $traffic_from -> $traffic_to ($traffic_ip)"
+traffic=
+if [ -n "$traffic_from" ] && [ "$traffic_from" != "$traffic_to" ]; then
+	stop_traffic() {
+		docker exec "$traffic_from" sh -c 'kill $(cat /tmp/allium-traffic.pid) 2>/dev/null; rm -f /tmp/allium-traffic.pid' || true
+	}
+	trap stop_traffic EXIT
+	docker exec -d "$traffic_from" sh -c \
+		"echo \$\$ > /tmp/allium-traffic.pid; exec ping -q -i 0.01 -s 1400 -w 900 $traffic_ip"
+	traffic="$traffic_from $traffic_to"
+	echo "Traffic: $traffic_from -> $traffic_to ($traffic_ip)"
+else
+	echo "Traffic: none (the lab needs two hosts); counter tests will skip"
+fi
 
 status=0
 for pkg in $pkgs; do
@@ -60,7 +66,7 @@ for pkg in $pkgs; do
 		-e ALLIUM_LAB_SWITCHES="$switches" \
 		-e ALLIUM_LAB_TOPOLOGY=/lab/topology.yml \
 		-e ALLIUM_LAB_WEBMESH=http://webmesh:9090 \
-		-e ALLIUM_LAB_TRAFFIC="$traffic_from $traffic_to" \
+		-e ALLIUM_LAB_TRAFFIC="$traffic" \
 		-v "$lab_dir/topology.yml:/lab/topology.yml:ro" \
 		-v "$bin:/tests:ro" -w "/src/$pkg" -v "$PWD:/src:ro" \
 		"$image" "/tests/$name.test" -test.run '^TestLab' -test.v || status=1

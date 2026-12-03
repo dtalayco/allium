@@ -233,10 +233,15 @@ func (n *Network) AddCounters(i model.InterfaceID, delta model.Counters) error {
 	return nil
 }
 
-// ResetCounters sets an Interface's counters back to zero, as
-// clearing counters on a switch does (sonic-clear counters). The
-// next sample is then lower than the one before it, which rate code
-// must treat as a reset rather than as a negative or huge rate.
+// ResetCounters sets an Interface's counters back to zero, as a port
+// being recreated (for example by dynamic port breakout) or a counter
+// wrapping does. The next sample is then lower than the one before
+// it, which rate code must treat as a reset rather than as a negative
+// or huge rate.
+//
+// An operator's counter clear is not such a case on SONiC:
+// sonic-clear counters saves a snapshot that show subtracts, and
+// leaves COUNTERS_DB, which the SONiC Driver reads, unchanged.
 func (n *Network) ResetCounters(i model.InterfaceID) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
