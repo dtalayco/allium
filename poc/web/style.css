@@ -1,0 +1,301 @@
+/* The heat map's look: an operator's instrument panel at night.
+   Precise, calm, a little dangerous. Nothing glows except what is
+   carrying traffic. Palette and type are the look's tokens; the heat
+   classes h0..h4 are the data ramp, cold to hot. */
+
+:root {
+  --bg: #0b1220;        /* night */
+  --panel: #142238;     /* bezel */
+  --panel-edge: #1f3355;
+  --ink: #e8eef8;       /* readouts */
+  --mute: #8fa3bf;      /* labels */
+  --accent: #d4a72c;    /* selection, interactive */
+  --h0: #1e3a5f;        /* quiet  <5%  */
+  --h1: #2c6e8f;        /* low    <25% */
+  --h2: #d4a72c;        /* medium <60% */
+  --h3: #e07b39;        /* high   <90% */
+  --h4: #e04839;        /* hot    90%+ */
+  --nodata: #33415c;    /* no data yet */
+  --bad: #e04839;
+  --ok: #4ade80;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+}
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+}
+
+/* --- top bar --------------------------------------------------- */
+
+#topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px 24px;
+  padding: 10px 18px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--panel-edge);
+}
+
+#brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+#brand-mark {
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.18em;
+  color: var(--ink);
+}
+
+#brand-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+#clock {
+  display: flex;
+  gap: 18px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--mute);
+}
+
+#clock span b, #clock b { color: var(--ink); font-weight: 500; }
+
+#stream {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  padding: 3px 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+}
+
+#stream.live { color: var(--ok); border-color: #234; }
+#stream.lost { color: var(--bad); border-color: var(--bad); }
+
+/* --- main ------------------------------------------------------ */
+
+main {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  min-height: 0;
+}
+
+#stage {
+  position: relative;
+  min-width: 0;
+  border-right: 1px solid var(--panel-edge);
+}
+
+#graph { position: absolute; inset: 0; }
+
+#legend {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: grid;
+  gap: 4px;
+}
+
+#scale-toggle {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px dotted var(--accent);
+}
+
+.legend-row { display: flex; gap: 4px; }
+
+.swatch {
+  width: 26px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.swatch.h0 { background: var(--h0); }
+.swatch.h1 { background: var(--h1); }
+.swatch.h2 { background: var(--h2); }
+.swatch.h3 { background: var(--h3); }
+.swatch.h4 { background: var(--h4); }
+.swatch.nodata { background: var(--nodata); }
+
+.legend-labels {
+  display: flex;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--mute);
+}
+
+.legend-labels span { width: 26px; text-align: left; }
+
+#banner {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--bad) 18%, var(--panel));
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 7px 16px;
+}
+
+/* --- details panel --------------------------------------------- */
+
+#panel {
+  background: var(--panel);
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+.panel-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--mute);
+  margin-bottom: 10px;
+}
+
+.panel-hint {
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#panel-body h2 {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 2px;
+  letter-spacing: 0.02em;
+}
+
+#panel-body .sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--mute);
+  margin-bottom: 14px;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 5px 10px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.kv dt { color: var(--mute); font-family: var(--mono); font-size: 11px; padding-top: 1px; }
+.kv dd { margin: 0; font-family: var(--mono); font-size: 12.5px; }
+
+.dir {
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  display: grid;
+  gap: 3px;
+}
+
+.dir .path { color: var(--mute); }
+.dir .val b { font-weight: 600; }
+.dir .val .u { float: right; }
+.bar {
+  height: 4px;
+  background: #0e1728;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.bar i { display: block; height: 100%; border-radius: 2px; }
+
+.bar i.h0 { background: var(--h0); }
+.bar i.h1 { background: var(--h1); }
+.bar i.h2 { background: var(--h2); }
+.bar i.h3 { background: var(--h3); }
+.bar i.h4 { background: var(--h4); }
+.bar i.nodata { background: var(--nodata); }
+
+.badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--panel-edge);
+  color: var(--mute);
+}
+
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.badge.good { color: var(--ok); border-color: #234; }
+
+.detail-note {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--panel-edge);
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* --- status bar ------------------------------------------------ */
+
+#statusbar {
+  display: flex;
+  gap: 28px;
+  padding: 7px 18px;
+  background: var(--panel);
+  border-top: 1px solid var(--panel-edge);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--mute);
+}
+
+#problems.bad { color: var(--bad); }
+#readonly { margin-left: auto; }
+
+/* --- narrow windows -------------------------------------------- */
+
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  #stage { border-right: none; border-bottom: 1px solid var(--panel-edge); min-height: 380px; }
+  #panel { max-height: 40vh; }
+  #clock { order: 3; width: 100%; }
+  #stream { margin-left: 0; }
+  #statusbar { flex-wrap: wrap; gap: 6px 20px; }
+  #readonly { margin-left: 0; }
+}

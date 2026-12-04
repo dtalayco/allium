@@ -1,0 +1,69 @@
+<!doctype html>
+<!--
+  The Allium link heat map (doc/poc.md, M3, G-6).
+
+  A read-only view of the discovered fabric: every Link colored by
+  the utilization the controller measures, live from the event
+  stream. It is one static page and plain modules; there is no build
+  step, and the one external library is pinned to an exact version.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Allium — Link Heat Map</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="topbar">
+    <div id="brand">
+      <span id="brand-mark">ALLIUM</span>
+      <span id="brand-sub">link heat map</span>
+    </div>
+    <div id="clock">
+      <span id="seq" title="topology pass">pass —</span>
+      <span id="polled" title="last topology pass">polled —</span>
+      <span id="rates" title="last rates">rates —</span>
+    </div>
+    <div id="stream" class="live" title="event stream state">LIVE</div>
+  </header>
+
+  <main>
+    <section id="stage" aria-label="fabric">
+      <div id="graph"></div>
+      <div id="legend" aria-label="heat scale">
+        <div id="scale-toggle" title="How the color scale reads: relative colors each Link against the quietest and busiest Link moving right now (log); absolute colors each Link as a fraction of its port speed. The numbers never change with the scale.">scale · relative</div>
+        <div class="legend-row">
+          <span class="swatch h0"></span><span class="swatch h1"></span>
+          <span class="swatch h2"></span><span class="swatch h3"></span>
+          <span class="swatch h4"></span>
+          <span class="swatch nodata"></span>
+        </div>
+        <div class="legend-labels" id="legend-labels">
+          <span>quietest</span><span></span><span></span>
+          <span></span><span>busiest</span><span>no data</span>
+        </div>
+      </div>
+      <div id="banner" hidden></div>
+    </section>
+
+    <aside id="panel" aria-label="details">
+      <div id="panel-empty">
+        <div class="panel-title">SELECT A LINK OR A DEVICE</div>
+        <p class="panel-hint">Click anything on the map. Its numbers
+        come straight from the API, with the endpoint that gave them.</p>
+      </div>
+      <div id="panel-body" hidden></div>
+    </aside>
+  </main>
+
+  <footer id="statusbar">
+    <span id="fabric">— devices, — links</span>
+    <span id="problems">nothing wrong</span>
+    <span id="readonly">read-only · writes come with M4</span>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.33.1/dist/cytoscape.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

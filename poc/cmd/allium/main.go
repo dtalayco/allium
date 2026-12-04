@@ -36,6 +36,7 @@ import (
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/poller"
 	"github.com/dtalayco/allium/poc/internal/telemetry"
+	"github.com/dtalayco/allium/poc/web"
 )
 
 // version is set at build time with
@@ -152,11 +153,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	apiSrv := api.New(api.Config{Source: p, Counters: counters, RatesInterval: *eventRates, Logger: logger})
 
+	// The API keeps its /api/v1 paths; everything else serves the
+	// heat map. apiSrv's own mux already answers /api/ with JSON
+	// errors, so mounting it under /api/ changes nothing for clients.
+	root := http.NewServeMux()
+	root.Handle("/api/", apiSrv)
+	root.Handle("/", http.FileServerFS(web.Files))
+
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return fmt.Errorf("listening: %w", err)
 	}
-	srv := &http.Server{Handler: apiSrv, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: root, ReadHeaderTimeout: 10 * time.Second}
 	if _, err := fmt.Fprintf(stdout, "allium: serving the API on %s\n", ln.Addr()); err != nil {
 		_ = ln.Close()
 		return fmt.Errorf("writing address: %w", err)
