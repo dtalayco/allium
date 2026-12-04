@@ -32,6 +32,11 @@ the repo.*
   Phase 6.
 
 **Done recently**
+- `poc.md`: M4 redefined as Virtual Networks: a VLAN with members
+  and a gateway on one leaf, configured from the UI, with preview,
+  apply and drift reporting. It absorbs the old write-path goal
+  (G-8). M6 added as a candidate for Virtual Networks that span
+  leaves.
 - `poc.md`: POC outline, goals (heat map as the sample application),
   milestones M0–M5 and the agent working method. `CLAUDE.md` added.
 - `model/composition.md`: first draft of the composition model
