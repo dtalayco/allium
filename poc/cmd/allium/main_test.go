@@ -64,6 +64,8 @@ func TestRunBadArgs(t *testing.T) {
 		{"bad listen address", []string{"-listen", "256.0.0.1:x"}, false},
 		{"counter poll too fast", []string{"-counter-poll", "10ms"}, false},
 		{"too much history", []string{"-counter-poll", "100ms", "-history", "1h"}, false},
+		{"rate window longer than history", []string{"-history", "1m", "-rate-window", "2m"}, false},
+		{"rates events faster than counter polls", []string{"-counter-poll", "2s", "-event-rates", "1s"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -183,6 +185,26 @@ func TestRunServesAPI(t *testing.T) {
 			t.Fatalf("status = %d, body = %s", resp.StatusCode, body)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	// The counter Collector is wired in: /links says when its rates
+	// are from.
+	resp, err := client.Get("http://" + addr + "/api/v1/links")
+	if err != nil {
+		t.Fatalf("GET /api/v1/links: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"rates_at"`) {
+		t.Errorf("GET /api/v1/links: status %d, body %s; want 200 with rates_at", resp.StatusCode, body)
+	}
+	// An open event stream must not hold up shutdown.
+	stream, err := http.Get("http://" + addr + "/api/v1/events")
+	if err != nil {
+		t.Fatalf("GET /api/v1/events: %v", err)
+	}
+	defer func() { _ = stream.Body.Close() }()
+	if line, err := bufio.NewReader(stream.Body).ReadString('\n'); err != nil || !strings.HasPrefix(line, ":") {
+		t.Fatalf("event stream: read %q, %v; want a comment", line, err)
 	}
 
 	cancel()

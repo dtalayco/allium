@@ -319,13 +319,14 @@ Kinds:
 
 | # | Assumption | Kind | Where | Needed for | Production SONiC |
 |---|---|---|---|---|---|
-| A1 | Port counter polling is enabled (1 s) | Standard | `switch-init.sh` | M2 telemetry | On by default (interval usually 1–10 s). The lab image skips the boot step that enables it. |
+| A1 | Port counter polling is enabled (1 s) | Standard | `switch-init.sh` | M2 telemetry; `telemetry.RefreshPeriod` assumes 1 s | On by default (interval usually 1–10 s). The lab image skips the boot step that enables it. |
 | A2 | Redis (CONFIG_DB, APPL_DB, STATE_DB, COUNTERS_DB) is reachable from the controller | Lab only | `switch-init.sh` (socat forwarder) | M1 Driver | Not exposed. The supported remote paths are gNMI and SSH. |
 | A3 | LLDP runs on front-panel ports | Standard | none (default) | #8 discovery | On by default |
 | A4 | Redis key layout as in the table in section 2 | Standard | the SONiC Driver | M1, M2 | SONiC-internal. It can change between releases (P-11). |
 | A5 | The controller can reach each switch's management IP | Standard | the lab network | everything | Normal, but it depends on the management network (P-24) |
 | A6 | The switch MAC (`DEVICE_METADATA\|localhost` `mac`) equals its LLDP chassis ID | Standard | the SONiC Driver (`ChassisID` fallback) | M1 discovery | SONiC's default. Used only before LLDP has started. |
 | A7 | A neighbor's `lldp_rem_port_desc` is its port name (no Interface descriptions configured) | Lab only | the SONiC Driver (`Neighbors`) | M1 discovery | A configured description replaces it. #22 removes this by resolving the alias. |
+| A8 | COUNTERS_DB counters only go up, except when a port is recreated, a counter wraps or the switch restarts; `sonic-clear counters` doesn't touch them | Standard | `telemetry` (reset detection) | M2 rates | `sonic-clear` keeps a snapshot and subtracts it for display |
 
 **A2 is the assumption to retire.** It holds only because the POC
 controls the lab. Two options need nothing beyond stock SONiC:

@@ -14,26 +14,101 @@ import (
 	"github.com/dtalayco/allium/poc/internal/intent"
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/poller"
+	"github.com/dtalayco/allium/poc/internal/telemetry"
 )
 
 // Source supplies the Snapshot to serve. *poller.Poller is a Source.
 type Source interface {
 	// Latest returns the latest Snapshot, or nil if there is none yet.
 	Latest() *poller.Snapshot
+
+	// Next returns a channel that is closed when the next Snapshot is
+	// published. A Source that never publishes may return nil.
+	Next() <-chan struct{}
 }
 
-// New returns a handler serving the API from src. A nil logger means
-// slog.Default().
-func New(src Source, logger *slog.Logger) http.Handler {
-	if logger == nil {
-		logger = slog.Default()
+// Counters supplies counter rates and history. *telemetry.Collector
+// is a Counters.
+type Counters interface {
+	// Now is the time that rates computed now are as of.
+	Now() time.Time
+	Status(model.DeviceID) (telemetry.Status, bool)
+	Rates(model.InterfaceID) (telemetry.Rates, bool)
+	LinkRates(model.Link, *model.Operational) telemetry.LinkRates
+	RatedHistory(model.InterfaceID) []telemetry.Sample
+}
+
+// Config configures a Server.
+type Config struct {
+	// Source supplies the Snapshots to serve. Required.
+	Source Source
+
+	// Counters supplies rates and history. Nil means none: there are
+	// no rates, and histories are empty.
+	Counters Counters
+
+	// RatesInterval is how often the event stream sends rates. Zero
+	// means DefaultRatesInterval.
+	RatesInterval time.Duration
+
+	// WriteTimeout bounds each write to an event stream client. A
+	// client that does not take an event within it is disconnected.
+	// Zero means DefaultWriteTimeout.
+	WriteTimeout time.Duration
+
+	// KeepAlive is how often an idle event stream gets a comment, so
+	// that a client that has gone away is noticed. Zero means
+	// DefaultKeepAlive.
+	KeepAlive time.Duration
+
+	// Logger receives encoding errors. Nil means slog.Default().
+	Logger *slog.Logger
+}
+
+// Defaults for Config.
+const (
+	DefaultRatesInterval = time.Second
+	DefaultWriteTimeout  = 10 * time.Second
+	DefaultKeepAlive     = 15 * time.Second
+)
+
+// Server serves the API. Call Run to send events on the event stream;
+// the other endpoints work without it.
+type Server struct {
+	src      Source
+	counters Counters
+	cfg      Config
+	log      *slog.Logger
+	mux      *http.ServeMux
+	hub      *hub
+}
+
+// New returns a Server.
+func New(cfg Config) *Server {
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
 	}
-	s := &server{src: src, log: logger}
+	if cfg.Counters == nil {
+		cfg.Counters = noCounters{}
+	}
+	if cfg.RatesInterval <= 0 {
+		cfg.RatesInterval = DefaultRatesInterval
+	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = DefaultWriteTimeout
+	}
+	if cfg.KeepAlive <= 0 {
+		cfg.KeepAlive = DefaultKeepAlive
+	}
+	s := &Server{src: cfg.Source, counters: cfg.Counters, cfg: cfg, log: cfg.Logger, hub: newHub()}
 	mux := http.NewServeMux()
+	s.mux = mux
 	mux.HandleFunc("GET /api/v1/devices", s.snap(s.devices))
 	mux.HandleFunc("GET /api/v1/devices/{name}", s.snap(s.device))
+	mux.HandleFunc("GET /api/v1/devices/{name}/interfaces/{iface}/history", s.snap(s.history))
 	mux.HandleFunc("GET /api/v1/links", s.snap(s.links))
 	mux.HandleFunc("GET /api/v1/diff", s.snap(s.diff))
+	mux.HandleFunc("GET /api/v1/events", s.events)
 	// Everything else under /api/ gets a JSON error. The API is
 	// read-only, so a method other than GET is never allowed.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -44,12 +119,25 @@ func New(src Source, logger *slog.Logger) http.Handler {
 		}
 		s.writeError(w, http.StatusNotFound, "no such endpoint")
 	})
-	return mux
+	return s
 }
 
-type server struct {
-	src Source
-	log *slog.Logger
+// ServeHTTP serves the API.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+
+// noCounters is the Counters New uses for nil: no Device is polled.
+type noCounters struct{}
+
+func (noCounters) Now() time.Time                                    { return time.Now().UTC() }
+func (noCounters) Status(model.DeviceID) (telemetry.Status, bool)    { return telemetry.Status{}, false }
+func (noCounters) Rates(model.InterfaceID) (telemetry.Rates, bool)   { return telemetry.Rates{}, false }
+func (noCounters) RatedHistory(model.InterfaceID) []telemetry.Sample { return nil }
+func (noCounters) LinkRates(l model.Link, _ *model.Operational) telemetry.LinkRates {
+	return telemetry.LinkRates{
+		Link: l,
+		AB:   telemetry.Direction{From: l.A(), To: l.B()},
+		BA:   telemetry.Direction{From: l.B(), To: l.A()},
+	}
 }
 
 // Meta is in every successful response: which pass the data is from.
@@ -96,12 +184,40 @@ type Interface struct {
 	// IntendedPeer is the far end of the Interface's Intended Link,
 	// if any.
 	IntendedPeer *model.InterfaceID `json:"intended_peer,omitempty"`
+
+	// Rates are the Interface's counter rates over the rate window,
+	// or nil if it has none (see telemetry.Collector.Rates).
+	Rates *telemetry.Rates `json:"rates"`
+}
+
+// CounterStatus is the state of a Device's counter polling.
+type CounterStatus struct {
+	// Polled is false if the Device's counters are not polled.
+	Polled bool `json:"polled"`
+
+	// Stale is true if the latest read failed or none has succeeded:
+	// the Device's Interfaces then have no rates, and their history
+	// stops at LastSample. Error says why the latest read failed.
+	Stale bool   `json:"stale"`
+	Error string `json:"error,omitempty"`
+
+	// LastSample is when the last successful read was taken, and
+	// LastAttempt when the latest read finished. Absent before the
+	// first.
+	LastSample  time.Time `json:"last_sample,omitzero"`
+	LastAttempt time.Time `json:"last_attempt,omitzero"`
 }
 
 // DeviceResponse is the body of GET /devices/{name}.
 type DeviceResponse struct {
 	Meta
 	DeviceSummary
+
+	// RatesAt is when the rates were computed. Rates come from the
+	// counter history at request time, not from the pass.
+	RatesAt  time.Time     `json:"rates_at"`
+	Counters CounterStatus `json:"counters"`
+
 	Interfaces []Interface `json:"interfaces"`
 
 	// Inconsistencies are those with an end on this Device: its own
@@ -120,11 +236,20 @@ type Link struct {
 
 	// Intended is whether the Link is in the Intended topology.
 	Intended bool `json:"intended"`
+
+	// AToB and BToA are the traffic in each direction, as each end
+	// counts it (see telemetry.Direction).
+	AToB telemetry.Direction `json:"a_to_b"`
+	BToA telemetry.Direction `json:"b_to_a"`
 }
 
 // LinksResponse is the body of GET /links.
 type LinksResponse struct {
 	Meta
+
+	// RatesAt is when the rates were computed (see DeviceResponse).
+	RatesAt time.Time `json:"rates_at"`
+
 	Links           []Link                    `json:"links"`
 	Inconsistencies []discovery.Inconsistency `json:"inconsistencies"`
 }
@@ -147,13 +272,27 @@ type DiffResponse struct {
 	Discrepancies   []intent.Discrepancy      `json:"discrepancies"`
 }
 
+// HistoryResponse is the body of
+// GET /devices/{name}/interfaces/{iface}/history.
+type HistoryResponse struct {
+	Meta
+	RatesAt   time.Time         `json:"rates_at"`
+	Interface model.InterfaceID `json:"interface"`
+	Counters  CounterStatus     `json:"counters"`
+
+	// Samples are the history held, oldest first, each with the rates
+	// over the window ending at it. With since, only the samples taken
+	// after it.
+	Samples []telemetry.Sample `json:"samples"`
+}
+
 // ErrorResponse is the body of every error response.
 type ErrorResponse struct {
 	Error string `json:"error"`
 }
 
 // snap wraps a handler that needs a usable Snapshot.
-func (s *server) snap(h func(http.ResponseWriter, *http.Request, *poller.Snapshot)) http.HandlerFunc {
+func (s *Server) snap(h func(http.ResponseWriter, *http.Request, *poller.Snapshot)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		snap := s.src.Latest()
 		switch {
@@ -185,7 +324,7 @@ func summary(snap *poller.Snapshot, id model.DeviceID) DeviceSummary {
 	return d
 }
 
-func (s *server) devices(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+func (s *Server) devices(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
 	resp := DevicesResponse{Meta: meta(snap), Devices: []DeviceSummary{}}
 	for _, id := range snap.Managed {
 		resp.Devices = append(resp.Devices, summary(snap, id))
@@ -193,7 +332,7 @@ func (s *server) devices(w http.ResponseWriter, _ *http.Request, snap *poller.Sn
 	s.write(w, http.StatusOK, resp)
 }
 
-func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Snapshot) {
+func (s *Server) device(w http.ResponseWriter, r *http.Request, snap *poller.Snapshot) {
 	id := model.DeviceID(r.PathValue("name"))
 	if !slices.Contains(snap.Managed, id) {
 		s.writeError(w, http.StatusNotFound, "no Managed Device named "+string(id))
@@ -202,6 +341,8 @@ func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Sna
 	resp := DeviceResponse{
 		Meta:            meta(snap),
 		DeviceSummary:   summary(snap, id),
+		RatesAt:         s.counters.Now(),
+		Counters:        s.counterStatus(id),
 		Interfaces:      []Interface{},
 		Inconsistencies: []discovery.Inconsistency{},
 		Discrepancies:   []intent.Discrepancy{},
@@ -217,6 +358,9 @@ func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Sna
 			}
 			if p, ok := snap.Intended.Peer(ifID); ok {
 				f.IntendedPeer = &p
+			}
+			if rt, ok := s.counters.Rates(ifID); ok {
+				f.Rates = &rt
 			}
 			resp.Interfaces = append(resp.Interfaces, f)
 		}
@@ -237,19 +381,85 @@ func (s *server) device(w http.ResponseWriter, r *http.Request, snap *poller.Sna
 	s.write(w, http.StatusOK, resp)
 }
 
-func (s *server) links(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+func (s *Server) links(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+	s.write(w, http.StatusOK, s.linksResponse(snap))
+}
+
+func (s *Server) linksResponse(snap *poller.Snapshot) LinksResponse {
 	resp := LinksResponse{
 		Meta:            meta(snap),
+		RatesAt:         s.counters.Now(),
 		Links:           []Link{},
 		Inconsistencies: nonNil(snap.Discovered.Inconsistencies),
 	}
 	for _, l := range snap.Discovered.Topology.Links() {
-		resp.Links = append(resp.Links, Link{A: l.A(), B: l.B(), Intended: snap.Intended.HasLink(l)})
+		lr := s.counters.LinkRates(l, snap.Discovered.Operational)
+		resp.Links = append(resp.Links, Link{
+			A: l.A(), B: l.B(), Intended: snap.Intended.HasLink(l),
+			AToB: lr.AB, BToA: lr.BA,
+		})
+	}
+	return resp
+}
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request, snap *poller.Snapshot) {
+	id := model.DeviceID(r.PathValue("name"))
+	if !slices.Contains(snap.Managed, id) {
+		s.writeError(w, http.StatusNotFound, "no Managed Device named "+string(id))
+		return
+	}
+	var since time.Time
+	if v := r.URL.Query().Get("since"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			s.writeError(w, http.StatusBadRequest, "since: not an RFC 3339 time: "+v)
+			return
+		}
+		since = t
+	}
+	ifID := model.InterfaceID{Device: id, Name: r.PathValue("iface")}
+	resp := HistoryResponse{
+		Meta:      meta(snap),
+		RatesAt:   s.counters.Now(),
+		Interface: ifID,
+		Counters:  s.counterStatus(id),
+		Samples:   []telemetry.Sample{},
+	}
+	h := s.counters.RatedHistory(ifID)
+	if len(h) == 0 && !snap.Discovered.Topology.HasInterface(ifID) {
+		s.writeError(w, http.StatusNotFound, "no Interface named "+ifID.String())
+		return
+	}
+	for _, sample := range h {
+		if sample.Time.After(since) {
+			resp.Samples = append(resp.Samples, sample)
+		}
 	}
 	s.write(w, http.StatusOK, resp)
 }
 
-func (s *server) diff(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+func (s *Server) counterStatus(id model.DeviceID) CounterStatus {
+	st, ok := s.counters.Status(id)
+	if !ok {
+		return CounterStatus{}
+	}
+	cs := CounterStatus{
+		Polled:      true,
+		Stale:       st.Stale(),
+		LastSample:  st.LastSample,
+		LastAttempt: st.LastAttempt,
+	}
+	if st.Err != nil {
+		cs.Error = st.Err.Error()
+	}
+	return cs
+}
+
+func (s *Server) diff(w http.ResponseWriter, _ *http.Request, snap *poller.Snapshot) {
+	s.write(w, http.StatusOK, diffResponse(snap))
+}
+
+func diffResponse(snap *poller.Snapshot) DiffResponse {
 	resp := DiffResponse{
 		Meta:            meta(snap),
 		Intended:        snap.Intended != nil,
@@ -260,7 +470,7 @@ func (s *server) diff(w http.ResponseWriter, _ *http.Request, snap *poller.Snaps
 	for id, err := range snap.Errors {
 		resp.Errors[id] = err.Error()
 	}
-	s.write(w, http.StatusOK, resp)
+	return resp
 }
 
 // nonNil returns s, or an empty slice if s is nil, so that JSON shows
@@ -272,11 +482,11 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
-func (s *server) writeError(w http.ResponseWriter, status int, msg string) {
+func (s *Server) writeError(w http.ResponseWriter, status int, msg string) {
 	s.write(w, status, ErrorResponse{Error: msg})
 }
 
-func (s *server) write(w http.ResponseWriter, status int, v any) {
+func (s *Server) write(w http.ResponseWriter, status int, v any) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		s.log.Error("api: encoding response", "err", err)

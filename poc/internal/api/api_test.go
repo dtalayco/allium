@@ -26,6 +26,7 @@ const fixture = "../driver/fake/testdata/spine-leaf-2x4.yaml"
 type source struct{ snap *poller.Snapshot }
 
 func (s source) Latest() *poller.Snapshot { return s.snap }
+func (s source) Next() <-chan struct{}    { return nil }
 
 func ifc(dev, name string) model.InterfaceID {
 	return model.InterfaceID{Device: model.DeviceID(dev), Name: name}
@@ -69,7 +70,7 @@ func newPoller(t *testing.T, n *fake.Network, intended *model.Topology) *poller.
 func get(t *testing.T, src api.Source, method, path string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	api.New(src, nil).ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+	api.New(api.Config{Source: src}).ServeHTTP(rec, httptest.NewRequest(method, path, nil))
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("%s %s: Content-Type = %q, want application/json", method, path, ct)
 	}

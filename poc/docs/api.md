@@ -15,6 +15,12 @@ latest completed pass:
 A response never mixes passes, so its parts agree with each other.
 Two requests can see different passes.
 
+Counters are polled separately: each Managed Device's every
+`-counter-poll` (default 1 s), keeping `-history` of samples (default
+5 min). Rates are computed from that history over `-rate-window`
+(default 5 s) when a request asks for them, so they are newer than
+the pass they are served with. See [Rates](#rates).
+
 ## Running
 
 ```sh
@@ -28,6 +34,10 @@ allium -switches "leaf1=172.18.0.8:6380 leaf2=..." \
 | `-topology` | none | sonic-lab `topology.yml` to use as the Intended topology |
 | `-listen` | `:8080` | Address to serve the API on |
 | `-poll` | `5s` | Poll interval |
+| `-counter-poll` | `1s` | Counter poll interval, per switch |
+| `-history` | `5m` | Counter history to keep per Interface |
+| `-rate-window` | `5s` | Window rates are computed over; between twice `-counter-poll` and `-history` |
+| `-event-rates` | `-counter-poll` | Interval between `rates` events on the event stream; at least `-counter-poll` |
 
 Without `-topology`, nothing is compared with intent: `/diff` has
 `"intended": false` and no discrepancies, and no Link is marked
@@ -39,7 +49,9 @@ network and publishes the API at `http://localhost:8080`.
 ## Conventions
 
 * Every endpoint is `GET` (or `HEAD`). Other methods get 405.
-* Responses are JSON, `Content-Type: application/json`.
+* Responses are JSON, `Content-Type: application/json`, except the
+  event stream.
+* Times are RFC 3339, in UTC.
 * Lists are always present, as `[]` when empty, and sorted.
 * An Interface is `{"device": "leaf1", "name": "Ethernet0"}`.
 * A Link is `{"a": <Interface>, "b": <Interface>}`, with `a` before `b`
@@ -51,13 +63,17 @@ network and publishes the API at `http://localhost:8080`.
   | `seq` | Pass number, from 1 |
   | `polled_at` | When the pass started (RFC 3339) |
 
+* A response with rates also has `rates_at`: when the rates were
+  computed. It is separate from `polled_at`.
+
 ### Errors
 
 Errors have a body of `{"error": "<message>"}`.
 
 | Status | When |
 |---|---|
-| 404 | Unknown endpoint, or `/devices/{name}` for a Device that is not managed |
+| 400 | A bad query parameter, such as a `since` that is not RFC 3339 |
+| 404 | Unknown endpoint, a Device that is not managed, or an Interface it does not have |
 | 405 | A method other than GET or HEAD |
 | 503 | No pass has completed yet, or the latest pass failed as a whole |
 
@@ -149,6 +165,13 @@ following:
   "reachable": true,
   "interface_count": 32,
   "link_count": 1,
+  "rates_at": "2026-12-02T10:00:03.2Z",
+  "counters": {
+    "polled": true,
+    "stale": false,
+    "last_sample": "2026-12-02T10:00:03Z",
+    "last_attempt": "2026-12-02T10:00:03.01Z"
+  },
   "interfaces": [
     {
       "name": "Ethernet0",
@@ -156,14 +179,27 @@ following:
       "oper": "up",
       "speed_bps": 100000000000,
       "peer": {"device": "spine1", "name": "Ethernet0"},
-      "intended_peer": {"device": "spine1", "name": "Ethernet0"}
+      "intended_peer": {"device": "spine1", "name": "Ethernet0"},
+      "rates": {
+        "in_bps": 958000,
+        "out_bps": 958400,
+        "in_pps": 10,
+        "out_pps": 10,
+        "in_errors_per_sec": 0,
+        "out_errors_per_sec": 0,
+        "in_discards_per_sec": 0,
+        "out_discards_per_sec": 0,
+        "from": "2026-12-02T09:59:58Z",
+        "to": "2026-12-02T10:00:03Z"
+      }
     },
     {
       "name": "Ethernet4",
       "admin": "up",
       "oper": "down",
       "speed_bps": 100000000000,
-      "intended_peer": {"device": "spine2", "name": "Ethernet0"}
+      "intended_peer": {"device": "spine2", "name": "Ethernet0"},
+      "rates": {"in_bps": 0, "...": "..."}
     }
   ],
   "inconsistencies": [],
@@ -187,6 +223,9 @@ following:
 | `speed_bps` | Speed in bits per second, 0 if unknown |
 | `peer` | Far end of the Interface's discovered Link, if any |
 | `intended_peer` | Far end of its Intended Link, if any |
+| `rates` | The Interface's rates (see [Rates](#rates)), or `null` if it has none |
+| `rates_at` | When the rates were computed |
+| `counters` | The Device's counter polling, below |
 | `inconsistencies` | Those with an end on this Device: its own neighbor reports, and its neighbors' reports that name it |
 | `discrepancies` | Those with an end on this Device |
 
@@ -194,6 +233,19 @@ Names sort lexically, so `Ethernet12` comes before `Ethernet4`.
 
 For an unreachable Device, `interfaces` has only the Interfaces its
 neighbors name. Their `admin` and `oper` are `""` and their speed is 0.
+
+`counters` is the state of the Device's counter polling:
+
+| Field | Meaning |
+|---|---|
+| `polled` | Whether its counters are polled |
+| `stale` | The latest read failed, or none has succeeded yet. Its Interfaces then have no rates |
+| `error` | Why the latest read failed, if it did |
+| `last_sample` | When the last successful read was taken; absent before one |
+| `last_attempt` | When the latest read finished; absent before one |
+
+Counter reads and topology passes fail separately, so `reachable` and
+`stale` can differ for a few seconds.
 
 ## `GET /api/v1/links`
 
@@ -204,11 +256,24 @@ reports that did not become Links.
 {
   "seq": 12,
   "polled_at": "2026-12-02T10:00:00Z",
+  "rates_at": "2026-12-02T10:00:03.2Z",
   "links": [
     {
       "a": {"device": "leaf1", "name": "Ethernet0"},
       "b": {"device": "spine1", "name": "Ethernet0"},
-      "intended": true
+      "intended": true,
+      "a_to_b": {
+        "from": {"device": "leaf1", "name": "Ethernet0"},
+        "to": {"device": "spine1", "name": "Ethernet0"},
+        "sent": {"bps": 958400, "pps": 10, "utilization": 9.584e-06},
+        "received": {"bps": 958000, "pps": 10, "utilization": 9.58e-06}
+      },
+      "b_to_a": {
+        "from": {"device": "spine1", "name": "Ethernet0"},
+        "to": {"device": "leaf1", "name": "Ethernet0"},
+        "sent": {"bps": 1200, "pps": 0.2, "utilization": 1.2e-08},
+        "received": null
+      }
     }
   ],
   "inconsistencies": [
@@ -227,12 +292,144 @@ reports that did not become Links.
 |---|---|
 | `links` | Sorted by `a`, then `b` |
 | `intended` | Whether the Link is in the Intended topology |
+| `a_to_b`, `b_to_a` | The traffic in each direction, as each end counts it |
+| `sent` | As `from` counts it (its out counters), or `null` |
+| `received` | As `to` counts it (its in counters), or `null` |
+| `bps`, `pps` | Bits and packets per second over the rate window |
+| `utilization` | `bps` / that end's `speed_bps`; `null` if the speed is unknown |
+| `rates_at` | When the rates were computed |
 | `inconsistencies` | Sorted by `local`, then `kind` |
 | `local` | The Interface whose neighbor report this is |
 | `remote` | The far end that report names; `device` is `""` for `unknown-device` |
 | `remote_chassis_id` | The remote chassis ID, if the Driver gives one |
 
 A one-sided Link is in `links` and has a `one-sided` inconsistency.
+
+`sent` and `received` should agree within the rate window. Each is
+`null` if that end has no rates: it is on a Device whose counters are
+not polled, such as a host, or stale, or it has no samples yet. If
+either end is oper down, the Link has no rates, and all four are
+`null`.
+
+## `GET /api/v1/devices/{name}/interfaces/{iface}/history`
+
+An Interface's counter history: the raw samples held (`-history`),
+oldest first, each with the rates over the window that ends at it.
+
+| Parameter | Meaning |
+|---|---|
+| `since` | Optional RFC 3339 time. Only samples taken after it are returned |
+
+To follow the history, pass the `time` of the newest sample you have
+as `since`. URL-encode it: times are in UTC (`Z`), but an RFC 3339
+offset such as `+01:00` has a `+`, which a query decodes as a space.
+
+```json
+{
+  "seq": 12,
+  "polled_at": "2026-12-02T10:00:00Z",
+  "rates_at": "2026-12-02T10:00:03.2Z",
+  "interface": {"device": "leaf1", "name": "Ethernet0"},
+  "counters": {"polled": true, "stale": false, "last_sample": "...", "last_attempt": "..."},
+  "samples": [
+    {
+      "in_octets": 1000,
+      "out_octets": 2000,
+      "in_packets": 10,
+      "out_packets": 20,
+      "in_errors": 0,
+      "out_errors": 0,
+      "in_discards": 0,
+      "out_discards": 0,
+      "time": "2026-12-02T09:55:03Z",
+      "rates": null
+    },
+    {
+      "in_octets": 120750,
+      "out_octets": 121800,
+      "...": "...",
+      "time": "2026-12-02T09:55:04Z",
+      "rates": {"in_bps": 958000, "...": "...", "from": "...", "to": "..."}
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `counters` | As in `/devices/{name}`. While `stale`, the samples stop at `last_sample` |
+| `samples` | Counter values, as read, and the `time` they were read |
+| `rates` | The rates as of that sample (see [Rates](#rates)); `null` for the first sample and the first after a reset |
+
+The Interface must be in the latest pass or have samples; otherwise
+the response is 404. An Interface in the pass with no samples yet has
+`"samples": []`.
+
+## Rates
+
+Rates are computed from the counter history, over the rate window
+(`-rate-window`), when a request asks for them:
+
+* **Units.** `*_bps` counts bits, from octets. `*_pps` counts
+  packets. Errors and discards are per second.
+* **`from` and `to`** are the times of the two samples the rates are
+  between. SONiC refreshes its counters about once a second and
+  records no time, so a read that misses a refresh repeats the values
+  before it. Each end of the window moves back to the first sample
+  with its values, by up to 1.5 s, so that such a read does not make
+  the rate jump. On an idle Interface `to` can therefore be a second
+  or so before `rates_at`.
+* **Resets.** A counter lower than in the sample before is a reset
+  (port recreated, counter wrap, Device restart). The window never
+  spans one: right after a reset there is no rate, then rates use only
+  the samples since.
+* **No rate** (`null`) if the Device's counters are stale, if the
+  Interface was missing from its latest read, or if there are not two
+  samples since the last reset.
+
+The details are in `internal/telemetry`.
+
+## `GET /api/v1/events`
+
+A stream of [server-sent events][sse], so that clients need not poll.
+`Content-Type` is `text/event-stream`. A browser reads it with
+`EventSource`; `curl -N` shows it.
+
+[sse]: https://html.spec.whatwg.org/multipage/server-sent-events.html
+
+```text
+: allium events
+
+id: 41
+event: topology
+data: {"seq":12,"polled_at":"...","links":{...},"diff":{...}}
+
+id: 42
+event: rates
+data: {"seq":12,"polled_at":"...","rates_at":"...","links":[...]}
+```
+
+| Event | When | `data` |
+|---|---|---|
+| `topology` | After each topology pass | `seq` and `polled_at`, then `links` and `diff`: the bodies of `/links` and `/diff` for that pass |
+| `rates` | Every `-event-rates` (default 1 s) | `seq`, `polled_at` and `rates_at`, and `links`: the Links of the latest pass with their rates, as in `/links` |
+
+* **On connect**, the client first gets the current state: the latest
+  `topology` event and the latest `rates` event, if there are any.
+  Then it gets each new event.
+* **A failed pass** gives a `topology` event with `error` and no
+  `links` or `diff`, where `/links` and `/diff` would return 503.
+* **Every event is the whole current state of its type**, never a
+  change. So a client that falls behind loses nothing that matters.
+  Events for it are **coalesced**: it gets only the latest event of
+  each type, and the ones in between are dropped. `id` goes up by one
+  for each event sent to anyone, so a gap in `id` shows how many were
+  coalesced. A slow client never delays polling or other clients.
+* **A client that cannot take an event within 10 s is
+  disconnected**: its connection stayed full for that long. An idle
+  stream gets a `: keepalive` comment every 15 s.
+* Reconnecting needs no `Last-Event-ID`: the client gets the current
+  state again.
 
 ## `GET /api/v1/diff`
 
@@ -290,10 +487,4 @@ A healthy network has `{}` and `[]` for all three:
 
 ## Not yet
 
-These come in later milestones:
-
-* counters and Link utilization (M2, #19);
-* an event stream (M2);
-* history.
-
-Until the event stream exists, clients poll.
+* Writes, such as Interface addressing, come with M4 (G-8).
