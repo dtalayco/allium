@@ -64,7 +64,9 @@ else
 	}
 	trap 'hold; echo "traffic: stopped"; exit 0' INT TERM
 	trap hold EXIT
-	echo "traffic: running in the background; Ctrl-C stops it"
-	sleep infinity &
+	echo "traffic: running in the background for ${deadline}s; Ctrl-C stops it"
+	# Hold for the pinger's own deadline (a portable "forever" enough:
+	# the ping stops at the same time, and Ctrl-C kills it earlier).
+	sleep "$deadline" &
 	wait "$!"
 fi

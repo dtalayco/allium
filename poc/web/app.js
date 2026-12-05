@@ -6,6 +6,7 @@
 import {
   heatSteps, heatClass, heatLabel, linkHeat, linkKey, linkState,
   deviceProblem, fmtBits, fmtPct, fmtTime, relativeClass, heatBounds,
+  MOVING_FLOOR_BPS, sparkSeries, sparkPath, ghostLinks, fabricLayout,
 } from "./util.js";
 
 const API = "api/v1"; // same origin, the controller serves both
@@ -18,6 +19,7 @@ const state = {
   links: null,      // latest links body
   diff: null,       // latest diff body
   devices: null,    // latest /devices inventory (for the status bar)
+  attachments: [],  // /attachments: host connections, from the Intended topology
   selected: null,   // {kind:"link"|"device", key}
   stream: "waiting",
   scale: "relative", // "relative" (log, tracks the fabric) or "absolute" (fraction of port speed)
@@ -34,45 +36,36 @@ window.__allium = {
   get state() { return state; },
 };
 
-// ---- layout ------------------------------------------------------
-// Deterministic two-row placement: the busier side of the fabric
-// (higher link degree) sits on top, each row sorted by name. A
-// fabric with no degree difference falls back to one circle, which
-// is still honest: the edges say where everything goes.
+// ---- node icons -------------------------------------------------
+// Small instrument-panel glyphs, inline SVG as data URIs: no extra
+// asset, no extra request. The switch is a panel with ports and two
+// LEDs; the host is a small box with a screen. Cytoscape draws them
+// as the node's background image.
+const svgURL = (svg) => 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
 
-function layoutElements(elements) {
-  const deg = {};
-  for (const e of elements) {
-    if (e.data.source) {
-      const s = e.data.source, t = e.data.target;
-      deg[s] = (deg[s] || 0) + 1;
-      deg[t] = (deg[t] || 0) + 1;
-    }
-  }
-  const nodes = Object.keys(deg).sort().map((n) => ({ n, d: deg[n] }));
-  const max = Math.max(...nodes.map((x) => x.d));
-  const half = Math.ceil(nodes.length / 2);
-  const pos = {};
-  const W = 12, H = 9; // grid units
-  if (max > 0 && new Set(nodes.map((x) => x.d)).size > 1) {
-    const top = nodes.filter((x) => x.d === max).slice(0, half);
-    const bottom = nodes.filter((x) => x.d !== max);
-    const row = (list, y) => list.forEach((x, i) => {
-      pos[x.n] = {
-        x: W / 2 * (i + 1) / (list.length + 1) * (W - 4) + 2,
-        y,
-      };
-    });
-    row(top, H / 4);
-    row(bottom.length ? bottom : nodes, (3 * H) / 4);
-  } else {
-    nodes.forEach((x, i) => {
-      const a = (2 * Math.PI * i) / nodes.length - Math.PI / 2;
-      pos[x.n] = { x: W / 2 + (W / 2 - 3) * Math.cos(a), y: H / 2 + (H / 2 - 2.5) * Math.sin(a) };
-    });
-  }
-  return pos;
-}
+const SWITCH_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="52" height="30">' +
+  '<rect x="1.5" y="1.5" width="49" height="27" rx="5" fill="#142238" stroke="#27406b" stroke-width="2"/>' +
+  '<circle cx="43" cy="9" r="2" fill="#4ade80"/>' +
+  '<circle cx="37" cy="9" r="2" fill="#d4a72c"/>' +
+  '<rect x="8" y="18" width="5" height="6" rx="1" fill="#2c4368"/>' +
+  '<rect x="16" y="18" width="5" height="6" rx="1" fill="#2c4368"/>' +
+  '<rect x="24" y="18" width="5" height="6" rx="1" fill="#2c4368"/>' +
+  '<rect x="32" y="18" width="5" height="6" rx="1" fill="#2c4368"/>' +
+  '<rect x="40" y="18" width="5" height="6" rx="1" fill="#2c4368"/>' +
+  '</svg>';
+
+const HOST_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="38" height="26">' +
+  '<rect x="1.5" y="1.5" width="35" height="23" rx="4" fill="#111c30" stroke="#22355a" stroke-width="2"/>' +
+  '<rect x="7" y="7" width="24" height="12" rx="2" fill="#1a2942"/>' +
+  '<rect x="10" y="10" width="12" height="2" rx="1" fill="#33415c"/>' +
+  '<rect x="10" y="14" width="16" height="2" rx="1" fill="#33415c"/>' +
+  '</svg>';
+
+// Cytoscape's background-image wants a CSS url(), so wrap the SVGs.
+const SWITCH_BG = svgURL(SWITCH_ICON);
+const HOST_BG = svgURL(HOST_ICON);
 
 // ---- drawing ------------------------------------------------------
 
@@ -83,17 +76,60 @@ function heatColor(cls) {
 
 function elementsFromLinks() {
   const nodes = new Map();
+  const addNode = (name, kind) => {
+    if (!nodes.has(name))
+      nodes.set(name, {
+        data: { id: name, label: name, kind },
+        classes: kind === "host" ? "host" : "switch",
+      });
+  };
   const edges = [];
   for (const l of state.links.links) {
-    for (const end of [l.a, l.b]) {
-      if (!nodes.has(end.device)) nodes.set(end.device, { data: { id: end.device, label: end.device } });
-    }
+    addNode(l.a.device, "switch");
+    addNode(l.b.device, "switch");
     edges.push({
       data: { id: linkKey(l), source: l.a.device, target: l.b.device, link: l },
     });
   }
+  // Intended Links the diff says are not discovered (down, missing,
+  // miswired) are drawn as ghosts: red dashed, no rates, from the
+  // discrepancy's intended ends. The map keeps the whole Intended
+  // picture, which is the point of the flap demo.
+  const have = new Set(edges.map((e) => e.data.id));
+  for (const g of ghostLinks(state.diff)) {
+    const key = linkKey(g);
+    if (have.has(key)) continue;
+    have.add(key);
+    addNode(g.a.device, "switch");
+    addNode(g.b.device, "switch");
+    edges.push({
+      data: {
+        id: key, source: g.a.device, target: g.b.device, ghost: g.kind,
+        link: { a: g.a, b: g.b, a_to_b: null, b_to_a: null, intended: true },
+      },
+    });
+  }
+  // Hosts, from the Intended topology: not discovered (they run no
+  // LLDP), so the map shows them as plain attachments, with no rates
+  // and no numbers.
+  for (const a of state.attachments || []) {
+    addNode(a.device, "host");
+    addNode(a.via.device, "switch");
+    edges.push({
+      data: {
+        id: "att:" + a.device + "->" + a.via.device + ":" + a.via.name,
+        source: a.device, target: a.via.device, attachment: true,
+      },
+    });
+  }
   const els = [...nodes.values(), ...edges];
-  const pos = layoutElements(els);
+  // The traditional spine-leaf drawing, in the stage's own pixel
+  // space, so a fit lands at about zoom 1.
+  const stage = $("stage");
+  const names = els.filter((e) => !e.data.source).map((e) => e.data.id);
+  const pos = fabricLayout(
+    names, state.attachments,
+    stage.clientWidth || 1200, stage.clientHeight || 800);
   for (const e of els) if (!e.data.source) e.position = pos[e.data.id] || { x: 0, y: 0 };
   return els;
 }
@@ -101,9 +137,14 @@ function elementsFromLinks() {
 function renderStructure() {
   const els = elementsFromLinks();
   if (!cy) {
+    // This Cytoscape build (3.33.1) replaces positions given to
+    // elements at creation time with its own container grid, so the
+    // instance is created empty and the elements are added afterwards:
+    // positions added this way are honored. The explicit fit is what
+    // puts the fabric in view.
     cy = cytoscape({
       container: $("graph"),
-      elements: els,
+      elements: [],
       style: baseStyle(),
       wheelSensitivity: 0.2,
       minZoom: 0.4,
@@ -113,6 +154,8 @@ function renderStructure() {
     cy.on("tap", "edge", (ev) => selectLink(ev.target.data("id")));
     cy.on("tap", (ev) => { if (ev.target === cy) select(null); });
     new ResizeObserver(() => cy.resize()).observe($("stage"));
+    cy.add(els);
+    cy.fit(cy.elements(), 60);
   } else {
     cy.elements().remove();
     cy.add(els);
@@ -131,11 +174,11 @@ function baseStyle() {
     {
       selector: "node",
       style: {
-        shape: "roundrectangle",
-        width: 58,
-        height: 40,
-        "border-radius": 6,
+        shape: "round-rectangle",
+        width: 52,
+        height: 30,
         "background-color": "#142238",
+        "background-image": (el) => (el.data("kind") === "host" ? HOST_BG : SWITCH_BG),
         "border-width": 2,
         "border-color": "#1f3355",
         "label": "data(label)",
@@ -143,9 +186,20 @@ function baseStyle() {
         "font-size": 12,
         "color": "#E8EEF8",
         "text-valign": "bottom",
-        "text-margin-y": 6,
+        "text-margin-y": 8,
         "text-outline-color": "#0B1220",
         "text-outline-width": 2,
+      },
+    },
+    {
+      // A host is a little box: smaller, dimmer, no status colors.
+      selector: "node.host",
+      style: {
+        width: 38,
+        height: 26,
+        "border-color": "#22355A",
+        "font-size": 11,
+        color: "#8FA3BF",
       },
     },
     { selector: "node.bad", style: { "border-color": "#E04839", "border-width": 3 } },
@@ -172,6 +226,16 @@ function baseStyle() {
     },
     { selector: "edge.bad", style: { "line-style": "dashed" } },
     { selector: "edge.one-sided", style: { "line-style": "dotted" } },
+    {
+      // A host attachment: wiring from the Intended topology, drawn
+      // thin and neutral — no rates, no arrow, never a heat color.
+      selector: "edge[?attachment]",
+      style: {
+        "line-color": "#2C4368",
+        width: 1.5,
+        "target-arrow-shape": "none",
+      },
+    },
     { selector: "edge.sel", style: { width: 5 } },
     ...heatSteps.map((s) => ({
       selector: "edge." + s.cls,
@@ -187,35 +251,61 @@ function baseStyle() {
 function refreshHeats() {
   if (!cy || !state.links) return;
   const [lo, hi] = state.scale === "relative" ? heatBounds(state.links.links) : [null, null];
+  // The edges hold the Link they were drawn with, but rates arrive on
+  // every event without a structural change: rebind each edge to the
+  // Link it is now, so the map shows the latest pass, not a snapshot.
+  // A ghost (not in /links) keeps its Intended Link.
+  const byKey = new Map();
+  for (const l of state.links.links) byKey.set(linkKey(l), l);
   cy.edges().forEach((e) => {
+    if (e.data("attachment")) return;
+    const cur = byKey.get(e.id());
+    if (cur) e.data("link", cur);
     const l = e.data("link");
     if (!l) return;
     e.removeClass("h0 h1 h2 h3 h4 bad one-sided sel");
     const heat = linkHeat(l);
-    const cls = state.scale === "absolute" ? heat.cls : relativeClass(heat.value, lo, hi);
+    // A Link under the moving floor is not ranked: it reads the
+    // quietest class while something else moves, and no class (the
+    // no-data color) when nothing does. The scale only orders the
+    // moving set, so the floor is applied here, before the scale.
+    const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
+    const cls =
+      state.scale === "absolute"
+        ? heat.cls
+        : moving
+          ? relativeClass(heat.value, lo, hi)
+          : lo != null
+            ? "h0"
+            : null;
     const st = linkState(l, state.diff);
-    const color = st === "down" || st === "miswired"
+    // A ghost is an Intended Link the diff says is not discovered:
+    // down, missing or miswired. It is always wrong, so always bad —
+    // linkState only re-derives discovered Links, and a ghost is not
+    // one of them.
+    const ghost = e.data("ghost");
+    const wrong = ghost != null || st === "down" || st === "miswired";
+    const color = wrong
       ? getComputedStyle(document.documentElement).getPropertyValue("--bad").trim()
       : heatColor(cls);
-    if (st === "down" || st === "miswired") e.addClass("bad");
+    if (wrong) e.addClass("bad");
     else if (st === "one-sided") e.addClass("one-sided");
     e.style("line-color", color);
     e.style("target-arrow-color", color);
     if (cls) e.addClass(cls);
-    // Label the edges that matter: medium heat or above, or the
-    // selected one. The label is always the absolute percentage —
-    // the color may be a display scale, the number never is.
     const rank = cls ? Number(cls.slice(1)) : -1;
     const isSel = state.selected && state.selected.kind === "link" && state.selected.key === e.id();
-    // The label is a true number, but the bit rate: at lab scale the
-    // utilization of a 100 Gb/s port rounds to 0.0%, which tells the
-    // eye nothing. The percentage stays in the detail panel.
-    e.style("label", isSel || rank >= 2 ? fmtBits(heat.valueBps) : "");
+    // A ghost edge is labeled with what is wrong with it. A real edge
+    // is labeled with the bit rate of the direction that set its heat
+    // (at lab scale the utilization rounds to 0.0%, which tells the
+    // eye nothing); the percentage stays in the detail panel.
+    e.style("label", ghost ? ghost : isSel || rank >= 2 ? fmtBits(heat.valueBps) : "");
   });
   cy.nodes().forEach((n) => {
     n.removeClass("bad sel");
     const inv = deviceByName(n.id());
-    if (inv && !inv.reachable) n.addClass("bad");
+    const errored = state.diff && state.diff.errors && state.diff.errors[n.id()] != null;
+    if ((inv && !inv.reachable) || errored) n.addClass("bad");
   });
   if (state.selected) refreshSelectedMarker();
   updateStatus();
@@ -250,7 +340,11 @@ function updateStatus() {
   if (!state.links) return;
   const devs = new Set();
   for (const l of state.links.links) { devs.add(l.a.device); devs.add(l.b.device); }
-  $("fabric").textContent = devs.size + " devices, " + state.links.links.length + " links";
+  $("fabric").textContent =
+    devs.size + " devices, " + state.links.links.length + " links" +
+    (state.attachments.length
+      ? " · " + state.attachments.length + " hosts"
+      : "");
   const p = problems(state.diff);
   const el = $("problems");
   el.textContent = p.text;
@@ -273,6 +367,9 @@ function problems(diff) {
 
 // ---- details panel -------------------------------------------------
 
+function selectLink(key) { select({ kind: "link", key }); }
+function selectDevice(name) { select({ kind: "device", key: name }); }
+
 function select(sel) {
   state.selected = sel;
   refreshSelectedMarker();
@@ -284,7 +381,7 @@ function select(sel) {
   $("panel-empty").hidden = true;
   $("panel-body").hidden = false;
   if (sel.kind === "link") renderLinkPanel(sel.key);
-  else renderDevicePanel(sel.name);
+  else renderDevicePanel(sel.key);
 }
 
 const esc = (s) => String(s ?? "—").replace(/[&<>"]/g, (c) =>
@@ -295,8 +392,8 @@ function directionRow(dir, cls) {
   const u = sent && sent.utilization != null ? sent.utilization : null;
   const pct = u == null ? 0 : Math.min(u * 100, 100);
   return `<div class="dir">
-    <span class="path">${esc(sent ? sent.from.device + ":" + sent.from.name : "—")} →
-      ${esc(sent ? sent.to.device + ":" + sent.to.name : "—")}</span>
+    <span class="path">${esc(dir && dir.from ? dir.from.device + ":" + dir.from.name : "—")} →
+      ${esc(dir && dir.to ? dir.to.device + ":" + dir.to.name : "—")}</span>
     <span class="val"><b>${sent ? fmtBits(sent.bps) : "—"}</b>
       <span class="u">${u == null ? "" : fmtPct(u)}</span></span>
     <div class="bar"><i class="${u == null ? "nodata" : heatClass(u)}" style="width:${pct}%"></i></div>
@@ -308,24 +405,81 @@ function directionRow(dir, cls) {
 
 function renderLinkPanel(key) {
   const l = state.links.links.find((x) => linkKey(x) === key);
-  if (!l) { $("panel-body").innerHTML = "<div class='panel-title'>LINK MOVED</div>"; return; }
+  if (!l) {
+    // Not discovered: is it a ghost the diff is drawing? Then show
+    // what the diff says, which is exactly what the map draws.
+    const g = ghostLinks(state.diff).find((x) => linkKey(x) === key);
+    if (g) {
+      $("panel-body").innerHTML = `
+        <h2>${esc(g.a.device)}:${esc(g.a.name)} ⇄ ${esc(g.b.device)}:${esc(g.b.name)}</h2>
+        <div class="sub">intended · not discovered</div>
+        <div class="detail-note" style="margin-top:0">
+          <span class="badge bad">${esc(g.kind.toUpperCase())}</span>
+          <br>${esc(g.detail) || "The diff reports it, without a detail."}
+          <br><br>It is drawn from <code>/api/v1/diff</code>, because a
+          Link that is not discovered is not in
+          <code>/api/v1/links</code>.
+        </div>`;
+      return;
+    }
+    $("panel-body").innerHTML = "<div class='panel-title'>LINK MOVED</div>";
+    return;
+  }
   const heat = linkHeat(l);
   const st = linkState(l, state.diff);
   const rows = [directionRow(l.a_to_b, "h"), directionRow(l.b_to_a, "h")];
+  // The history the API already serves: each direction's sending end
+  // out rate, from /history. An end that has no counters, or none
+  // polled, says so — it is never drawn as zero.
+  const slot = (dir) => {
+    const from = dir && dir.from;
+    return `<div class="dir">
+      <span class="path">${esc(from ? from.device + ":" + from.name : "—")} out · last ~2 min</span>
+      ${dir && dir.sent && from
+        ? `<div class="spark-slot" data-dev="${esc(from.device)}" data-iface="${esc(from.name)}"></div>`
+        : '<span class="spark-empty">no counters at this end</span>'}
+    </div>`;
+  };
   $("panel-body").innerHTML = `
     <h2>${esc(l.a.device)}:${esc(l.a.name)} ⇄ ${esc(l.b.device)}:${esc(l.b.name)}</h2>
     <div class="sub">heat ${heat.value == null ? "no data" : heatLabel(heat.cls) + " · " + fmtBits(heat.valueBps)}
       ${l.intended ? "" : "· not in intent"}</div>
     ${rows.join("")}
+    <div class="panel-title">HISTORY — OUT RATE</div>
+    ${slot(l.a_to_b)}
+    ${slot(l.b_to_a)}
     <div class="detail-note">
       ${st === "ok" ? `<span class="badge good">AGREES WITH INTENT</span>`
         : `<span class="badge bad">${esc(st.toUpperCase())}</span>`}
       <br>Numbers are the sent end's own counters, per direction, from
-      <code>/api/v1/links</code>.
+      <code>/api/v1/links</code>; history from
+      <code>/api/v1/devices/{name}/interfaces/{iface}/history</code>.
     </div>`;
+  drawSparks();
 }
 
 function renderDevicePanel(name) {
+  // A host is Intended topology, not inventory: there is no
+  // /devices/{host} to fetch. Show the attachment and say so.
+  const att = (state.attachments || []).filter((a) => a.device === name);
+  if (att.length) {
+    $("panel-body").innerHTML = `
+      <h2>${esc(name)}</h2>
+      <div class="sub">host · not managed</div>
+      ${att.map((a) => `
+      <div class="dir">
+        <span class="path">wired to</span>
+        <span class="val"><b>${esc(a.via.device)}:${esc(a.via.name)}</b></span>
+      </div>`).join("")}
+      <div class="detail-note">
+        <span class="badge">INTENT</span>
+        <br>Hosts do not run LLDP, so Allium neither discovers them
+        nor measures traffic on them. The wiring comes from the
+        Intended topology (<code>/api/v1/attachments</code>); no
+        numbers are drawn for a host.
+      </div>`;
+    return;
+  }
   fetch(API + "/devices/" + encodeURIComponent(name))
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((d) => {
@@ -350,6 +504,17 @@ function renderDevicePanel(name) {
       const disc = (d.discrepancies || []).slice(0, 4)
         .map((x) => `<span class="badge bad">${esc(x.kind)}</span> ${esc(x.detail || "")}`)
         .join("<br>");
+      // History: the out rate of the busiest Interface that has one.
+      // The endpoint keeps its own window, so the panel shows the
+      // Interface, not a claim about the whole Device.
+      const busiest = (d.interfaces || []).reduce((best, i) => {
+        const out = i.rates ? i.rates.out_bps : null;
+        return out != null && (!best || out > best.out) ? { name: i.name, out } : best;
+      }, null);
+      const spark = busiest
+        ? `<div class="panel-title">HISTORY — ${esc(busiest.name)} OUT</div>
+           <div class="dir"><div class="spark-slot" data-dev="${esc(d.name)}" data-iface="${esc(busiest.name)}"></div></div>`
+        : "";
       $("panel-body").innerHTML = `
         <h2>${esc(d.name)}</h2>
         <div class="sub">${d.reachable
@@ -360,14 +525,85 @@ function renderDevicePanel(name) {
           <dt>counters</dt><dd>${d.counters ? (d.counters.stale ? "stale" : "ok") + (d.counters.last_sample ? " · " + fmtTime(d.counters.last_sample) : "") : "—"}</dd>
         </div>
         ${rows}
+        ${spark}
         <div class="detail-note">${prob.state !== "ok" ? `<span class="badge bad">UNREACHABLE</span><br>${esc(prob.detail)}` : ""}
         ${disc ? "<br>" + disc : ""}
         <br>From <code>/api/v1/devices/${esc(d.name)}</code>.</div>`;
+      drawSparks();
     })
     .catch((s) => {
       $("panel-body").innerHTML =
         `<div class="panel-title">NOT FOUND</div><p class="panel-hint">The device left the inventory (status ${esc(s)}).</p>`;
     });
+}
+
+// ---- history sparklines ---------------------------------------------
+// The panel's sparklines follow the /history endpoint: per Interface
+// we keep the newest sample time we have and ask only for what is
+// newer since it (the endpoint's own `since` parameter), so an open
+// panel costs one small fetch every few seconds, not one per event.
+// What the sparkline draws is the sending end's out rate, the same
+// number the Link's direction shows.
+
+const SPARK_CAP = 400; // 5 min at 1 sample/s, a little over
+
+const historyCache = new Map(); // "dev:iface" -> {last, samples, fetchedAt}
+
+async function followHistory(dev, iface) {
+  const key = dev + ":" + iface;
+  const c = historyCache.get(key);
+  const since = c && c.last ? "?since=" + encodeURIComponent(c.last) : "";
+  const url =
+    API + "/devices/" + encodeURIComponent(dev) +
+    "/interfaces/" + encodeURIComponent(iface) + "/history" + since;
+  const r = await fetch(url);
+  if (!r.ok) throw r.status;
+  const body = await r.json();
+  if (!c) {
+    historyCache.set(key, { last: null, samples: [], fetchedAt: 0 });
+  }
+  const slot = historyCache.get(key);
+  for (const s of body.samples || []) {
+    slot.samples.push(s);
+    if (s.time) slot.last = s.time;
+  }
+  if (slot.samples.length > SPARK_CAP) slot.samples = slot.samples.slice(-SPARK_CAP);
+  slot.fetchedAt = Date.now();
+  return slot;
+}
+
+function sparkHTML(slot) {
+  const values = sparkSeries(slot.samples).slice(-120);
+  if (values.length < 2) return '<span class="spark-empty">no samples yet</span>';
+  const path = sparkPath(values, 236, 34);
+  return `<svg class="spark" viewBox="0 0 236 34" preserveAspectRatio="none" role="img"
+    aria-label="out rate, last ${values.length} samples"><polyline points="${path}"></polyline></svg>
+    <span class="spark-max">${fmtBits(Math.max(...values))} peak</span>`;
+}
+
+// drawSparks fills the panel's spark slots. A cache newer than 4 s
+// redraws without a fetch; a stale one refetches since its last
+// sample. A failed fetch keeps the last good drawing, and a panel
+// that re-rendered in the meantime is left alone.
+function drawSparks() {
+  const root = $("panel-body");
+  for (const slot of root.querySelectorAll(".spark-slot")) {
+    const key = slot.dataset.dev + ":" + slot.dataset.iface;
+    const c = historyCache.get(key);
+    if (c) slot.innerHTML = sparkHTML(c);
+    else slot.innerHTML = '<span class="spark-empty">reading…</span>';
+    if (c && Date.now() - c.fetchedAt < 4000) continue;
+    followHistory(slot.dataset.dev, slot.dataset.iface)
+      .then((fresh) => { if (document.contains(slot)) slot.innerHTML = sparkHTML(fresh); })
+      .catch(() => {
+        // An Interface with no samples is a 404; if the slot still
+        // has nothing drawn, say so instead of "reading…" forever.
+        if (!document.contains(slot)) return;
+        const c = historyCache.get(key);
+        if (!c || sparkSeries(c.samples).length < 2)
+          slot.innerHTML = '<span class="spark-empty">no history</span>';
+      });
+  }
 }
 
 // ---- event stream ---------------------------------------------------
@@ -400,11 +636,22 @@ function applyLinksBody(raw, kind) {
   if (body.diff) state.diff = body.diff;
   if (first) renderStructure();
   else {
-    // Structure may have changed (a Link appeared or went away).
-    const want = new Set(body.links.map(linkKey));
+    // Structure may have changed: a Link appeared or went away, or a
+    // Link moved between discovered and ghost (a flap). Compare the
+    // union of keys (present in the graph or intended to be) and,
+    // separately, which of them are ghosts.
+    const want = new Set([...body.links.map(linkKey), ...ghostLinks(state.diff).map(linkKey)]);
+    const wantGhost = new Set(ghostLinks(state.diff).map(linkKey));
     const have = new Set();
-    if (cy) cy.edges().forEach((e) => have.add(e.id()));
-    if ([...want].some((k) => !have.has(k)) || [...have].some((k) => !want.has(k))) renderStructure();
+    const haveGhost = new Set();
+    if (cy) cy.edges().forEach((e) => {
+      if (e.data("attachment")) return; // intent wiring, not fabric structure
+      have.add(e.id());
+      if (e.data("ghost") != null) haveGhost.add(e.id());
+    });
+    const sameKeys = [...want].every((k) => have.has(k)) && [...have].every((k) => want.has(k));
+    const sameGhost = [...wantGhost].every((k) => haveGhost.has(k)) && [...haveGhost].every((k) => wantGhost.has(k));
+    if (!sameKeys || !sameGhost) renderStructure();
     else refreshHeats();
   }
   updateHeader(body, body.rates_at != null);
@@ -473,10 +720,13 @@ async function firstPaint() {
     fetch(API + "/links").then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
     fetch(API + "/devices").then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
     fetch(API + "/diff").then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+    fetch(API + "/attachments").then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
   ]);
   const linkBody = out[0].status === "fulfilled" ? out[0].value : null;
   state.devices = out[1].status === "fulfilled" ? out[1].value : null;
   state.diff = out[2].status === "fulfilled" ? out[2].value : state.diff;
+  const attBody = out[3].status === "fulfilled" ? out[3].value : null;
+  if (attBody) state.attachments = attBody.attachments || [];
   if (linkBody) {
     state.links = linkBody;
     if (linkBody.seq != null) state.seq = linkBody.seq;

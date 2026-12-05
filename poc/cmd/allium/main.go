@@ -97,8 +97,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	var intended *model.Topology
+	var lab *intent.SonicLab
 	if *topology != "" {
-		lab, err := intent.LoadSonicLab(*topology)
+		var err error
+		lab, err = intent.LoadSonicLab(*topology)
 		if err != nil {
 			return err
 		}
@@ -151,7 +153,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *eventRates < *counterInterval {
 		return fmt.Errorf("-event-rates %v is shorter than -counter-poll %v", *eventRates, *counterInterval)
 	}
-	apiSrv := api.New(api.Config{Source: p, Counters: counters, RatesInterval: *eventRates, Logger: logger})
+	apiSrv := api.New(api.Config{Source: p, Counters: counters, Intended: lab, RatesInterval: *eventRates, Logger: logger})
 
 	// The API keeps its /api/v1 paths; everything else serves the
 	// heat map. apiSrv's own mux already answers /api/ with JSON

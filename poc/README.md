@@ -69,12 +69,13 @@ Clean up with `make topo-down`.
 | M0: Skeleton | Done: build, CI, model, Driver interface, fake Driver, lab wrapper and SONiC access notes. |
 | M1: Read the network | Done; lessons in `doc/poc-notes/m1-read-the-network.md`. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), they are compared with the Intended topology from `topology.yml` (#9), and the API serves the result (#10). |
 | M2: Telemetry | Done; lessons in `doc/poc-notes/m2-telemetry.md`. The SONiC Driver reads port counters (#19), the controller polls them per switch and keeps a short history (#29), computes Interface and Link rates (#30), serves them with history (#31), and streams topology and rates as server-sent events (#32). |
-| M3–M5 | Not started. |
+| M3: Heat map | Done; lessons in `doc/poc-notes/m3-heatmap.md`. The controller serves a static heat map at its root: the discovered fabric, every Link colored by live utilization from the event stream, click-through details, and the `traffic.sh` / `flap.sh` / `demo.sh` scripts that make it move. |
+| M4–M5 | Not started. |
 
 The `allium` binary polls the switches, builds Discovered State,
 compares it with intent and serves it over the API. It also polls
-counters and serves rates, history and an event stream. It has no UI
-yet.
+counters and serves rates, history and an event stream, and serves the
+heat map page at its root (see [Heat map](#heat-map)).
 
 ## Layout
 
@@ -94,7 +95,8 @@ yet.
 | `internal/intent` | Intended State from sonic-lab's `topology.yml`, and the diff against Discovered State |
 | `internal/labtest` | Helpers for tests against the live lab |
 | `internal/redis` | Minimal Redis client, and an in-memory test server |
-| `lab/` | Scripts that wrap sonic-lab and run against it (`make topo-up`, `make topo-down`, `make lab-test`, `make controller-up`) |
+| `web/` | The heat map: one static page, plain JS, a pinned CDN graph library, embedded in the binary |
+| `lab/` | Scripts that wrap sonic-lab and run against it (`make topo-up`, `make topo-down`, `make lab-test`, `make controller-up`, `traffic.sh`, `flap.sh`, `demo.sh`) |
 
 ## Dependencies
 
@@ -251,6 +253,7 @@ The API serves the latest pass:
 | `/api/v1/devices/{name}` | One switch's Interfaces, their discovered and intended peers, and its problems |
 | `/api/v1/links` | Discovered Links, and the neighbor reports that didn't become Links |
 | `/api/v1/diff` | Everything wrong: switch errors, inconsistencies and discrepancies |
+| `/api/v1/attachments` | Where the fabric's hosts are wired, from the Intended topology |
 | `/api/v1/devices/{name}/interfaces/{iface}/history` | One Interface's counter samples, with rates |
 | `/api/v1/events` | Server-sent events: the topology after each pass, and Link rates every second |
 
@@ -294,9 +297,73 @@ history per Interface, and Link rates on the event stream every
 curl -N localhost:8080/api/v1/events
 ```
 
-The controller keeps no state across restarts, and has no UI yet
-(M3).
+The controller keeps no state across restarts.
 
 To run it elsewhere, `make build` puts `allium` in `bin/`, and
 `allium -h` lists the flags. Any host that can reach the switches'
 Redis ports can run it.
+
+## Heat map
+
+With the controller running, the heat map is at `http://localhost:8080`
+(the same process serves the API under `/api/v1/`). It is one static
+page embedded in the binary: plain JS, no build step, and one pinned
+CDN library (Cytoscape.js 3.33.1). It is a read-only view: nothing on
+the page changes the network.
+
+What it shows:
+
+* The discovered fabric, laid out as a spine-leaf: spines across the
+  top, leaves below, and each host under the leaf it is wired to.
+  Hosts come from `GET /api/v1/attachments` (the Intended topology);
+  they are drawn as attachments, with no numbers.
+* Every Link's color is its current utilization, updated live from
+  `GET /api/v1/events` — no reload, no polling. The edge label is the
+  absolute bit rate; the color scale is relative by default (log,
+  across the Links moving right now) with an on-page toggle to
+  absolute (fraction of port speed). Links moving within 2× of each
+  other read the same warm color: the log rank has no spread to rank
+  on, and the data — not noise — sets the color. A Link the diff says
+  is `down`, `missing` or `miswired` is drawn as a red dashed ghost
+  from the diff's intended ends, because a Link that is not discovered
+  is not in `/links`.
+* Clicking a Link shows both directions' rates, utilization, and a
+  history sparkline from the history endpoint; clicking a Device
+  shows its Interfaces and problems. Clicking a host shows its
+  attachment and says a host has no counters.
+
+Make it move (lab up, controller up):
+
+```sh
+lab/traffic.sh host1 host3        # ping stream, ~1 Mb/s, Ctrl-C stops
+lab/flap.sh leaf2-linux:Ethernet4 # flap one Link through webmesh
+lab/demo.sh                       # traffic and a flap together, with before/during/after
+```
+
+`demo.sh` is the one-command milestone demo: it brings up the lab and
+controller if needed, runs traffic and a flap together, prints the
+API's before/during/after, and says where to look.
+
+### What the map cannot show
+
+* **No counters on an unpolled Interface.** An Interface the
+  controller has not yet polled shows no rate — the panel says "no
+  counters at this end" rather than drawing zero, and an Interface
+  with samples but no rate yet says so in the sparkline slot.
+* **No data before the first pass.** Before the controller's first
+  completed pass the page says "no passes yet — the controller is
+  still reading the network"; the API endpoints answer 503 until
+  then.
+* **Lab gaps.** `docker-sonic-vs` counts every frame as unicast, so
+  error/discard and non-unicast splits are not exercised; a counter
+  read can be up to one refresh period (1 s) old, so a rate over a
+  single interval jumps between 0 and 2× — rates are computed over a
+  window. A stuck read is not marked stale until it times out.
+* **Hosts carry no measurement.** A host runs no LLDP and has no
+  counters, so the map shows where it is wired and nothing about its
+  traffic. The only traffic numbers are the switch ends of Links.
+* **The color is a display scale.** The relative scale ranks the
+  Links moving right now; it is not a utilization measurement and
+  changes as the fabric does. The numbers on the map and in the panel
+  are always the absolute rates the API reports. Below 1 kb/s a Link
+  is at its LLDP/BGP background and is not ranked.

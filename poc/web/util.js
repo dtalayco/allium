@@ -75,8 +75,14 @@ export function relativeClass(value, min, max) {
   if (value == null || min == null || max == null) return null;
   if (value <= 0 || min <= 0 || max < min) return null;
   let t;
-  if (max === min) t = 0.6; // only one link moving: mid heat, not hot
-  else t = Math.log10(value / min) / Math.log10(max / min);
+  const span = Math.log10(max / min);
+  // A span under 2x means the moving Links are equally busy, and the
+  // log scale has nothing to rank: with span near zero, the ratio of
+  // two tiny logs is floating-point noise and the class flips on
+  // every event. Pin them at mid heat, not hot — the same call the
+  // one-moving-Link case makes.
+  if (span < 0.3) t = 0.6;
+  else t = Math.log10(value / min) / span;
   if (t < 0.2) return "h0";
   if (t < 0.4) return "h1";
   if (t < 0.6) return "h2";
@@ -84,13 +90,23 @@ export function relativeClass(value, min, max) {
   return "h4";
 }
 
-// heatBounds returns [min, max] over every positive sent utilization
-// in a /links body, or [null, null] when nothing is moving. The
-// bounds are recomputed per event, so the scale tracks the fabric.
+// A direction counts as "moving" only at or above this bit rate. Below
+// it the fabric is at its LLDP/BGP background and a relative scale
+// would rank noise: with nothing above the floor the scale has no
+// bounds and every Link reads quiet, which is the honest picture.
+// It matches the "moving" threshold demo.sh reports.
+export const MOVING_FLOOR_BPS = 1000;
+
+// heatBounds returns [min, max] sent utilization over every direction
+// that is moving (at or above MOVING_FLOOR_BPS), or [null, null] when
+// nothing is moving. The bounds are recomputed per event, so the scale
+// tracks the fabric.
 export function heatBounds(links) {
   let min = null, max = null;
   for (const l of links || []) {
     for (const d of [l.a_to_b, l.b_to_a]) {
+      const sent = d && d.sent;
+      if (!sent || sent.bps == null || sent.bps < MOVING_FLOOR_BPS) continue;
       const u = sentUtilization(d);
       if (u == null || u <= 0) continue;
       if (min == null || u < min) min = u;
@@ -153,6 +169,22 @@ function sameEnd(x, y) {
   return x && y && x.device === y.device && x.name === y.name;
 }
 
+// ghostLinks are the Intended Links the diff says are not where they
+// should be: down, missing or miswired. The map draws them as red
+// dashed edges from the discrepancy's intended ends, so a flap is
+// visible on the map, not only in the status bar. A ghost has no
+// rates: its ends carry no sent data, and none is invented.
+export function ghostLinks(diff) {
+  const out = [];
+  for (const d of (diff && diff.discrepancies) || []) {
+    if (d.kind !== "down" && d.kind !== "missing" && d.kind !== "miswired") continue;
+    const a = d.intended && d.intended.a, b = d.intended && d.intended.b;
+    if (!a || !b) continue;
+    out.push({ a, b, kind: d.kind, detail: d.detail || "" });
+  }
+  return out;
+}
+
 // deviceProblem reduces a /devices entry to what the map draws on the
 // node: "unreachable" with the reason, else "ok".
 export function deviceProblem(device) {
@@ -200,4 +232,88 @@ export function fmtTime(rfc3339) {
   let s = p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
   if (d.getMilliseconds()) s += "." + p(d.getMilliseconds(), 3);
   return s;
+}
+
+// fabricLayout positions the devices of a spine-leaf fabric in the
+// pixel space of the map stage: spines in a horizontal row at the
+// top, leaves in a row below, and hosts in a row at the bottom, each
+// below the leaf it is attached to. A device's row comes from its
+// name (spine* on top, leaf* below it, a host with an attachment on
+// the bottom row); a name that matches none of those goes in the
+// middle row, so a fabric with different naming still lays out.
+// Rows are sorted by name and spread evenly across the usable width.
+// The result is a map from device name to {x, y}.
+export function fabricLayout(devices, attachments, w, h) {
+  const att = new Map();
+  for (const a of attachments || []) att.set(a.device, a);
+  const names = [...new Set(devices || [])].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+  const row = {};
+  const spines = names.filter((d) => d.startsWith("spine"));
+  const leaves = names.filter((d) => d.startsWith("leaf"));
+  const hosts = names.filter((d) => att.has(d));
+  for (const d of spines) row[d] = 0;
+  for (const d of leaves) row[d] = 1;
+  for (const d of names) if (row[d] == null && !hosts.includes(d)) row[d] = 1;
+  for (const d of hosts) row[d] = 2;
+  const pos = {};
+  const padX = Math.max(64, w * 0.055);
+  const yForRow = (r) => h * (r === 0 ? 0.24 : r === 1 ? 0.54 : 0.84);
+  const spread = (list, y) => list.forEach((d, i) => {
+    pos[d] = { x: padX + (w - 2 * padX) * (i + 0.5) / list.length, y };
+  });
+  spread(names.filter((d) => row[d] === 0), yForRow(0));
+  spread(names.filter((d) => row[d] === 1), yForRow(1));
+  // Hosts sit below their leaf; several on one leaf fan out around
+  // it. A host whose leaf is not on the map falls back to an even
+  // spread across the host row.
+  const perLeaf = {};
+  for (const host of names.filter((d) => row[d] === 2)) {
+    const leaf = att.get(host).via.device;
+    (perLeaf[leaf] = perLeaf[leaf] || []).push(host);
+  }
+  const leafNames = Object.keys(perLeaf);
+  const hostY = yForRow(2);
+  leafNames.forEach((leaf, li) => {
+    const list = perLeaf[leaf];
+    const cx = pos[leaf]
+      ? pos[leaf].x
+      : padX + (w - 2 * padX) * (li + 0.5) / leafNames.length;
+    list.forEach((host, i) => {
+      pos[host] = { x: cx + (i - (list.length - 1) / 2) * 56, y: hostY };
+    });
+  });
+  return pos;
+}
+
+// sparkSeries reduces a /history body's samples to the out rates the
+// panel's sparkline draws: out_bps from each sample that has a rate,
+// oldest first. Samples without a rate (the first after boot or a
+// reset) are dropped, never zeroed — a gap the API has not filled is
+// not a reading.
+export function sparkSeries(samples) {
+  const out = [];
+  for (const s of samples || []) {
+    if (s && s.rates && s.rates.out_bps != null) out.push(s.rates.out_bps);
+  }
+  return out;
+}
+
+// sparkPath turns a series of values into an SVG polyline points
+// string over width x height: the first value sits on the left edge,
+// the last on the right, the maximum at the top, and a 3-unit floor
+// keeps an idle line on the axis. Fewer than two values give the
+// empty string; the page then says "no samples yet" instead of
+// drawing a line the API did not measure.
+export function sparkPath(values, width = 236, height = 34) {
+  const pts = (values || []).filter((v) => v != null && v > 0);
+  if (pts.length < 2) return "";
+  const max = Math.max(...pts);
+  const floor = height - 3;
+  return pts
+    .map((v, i) => {
+      const x = (width * i) / (pts.length - 1);
+      const y = 3 + (1 - v / max) * (floor - 3);
+      return x.toFixed(1) + "," + y.toFixed(1);
+    })
+    .join(" ");
 }
