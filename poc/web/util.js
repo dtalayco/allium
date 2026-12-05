@@ -119,6 +119,24 @@ export function heatBounds(links) {
 // linkKey is the map's identity for a Link, from its two ends. It is
 // the same key the webmesh patch panel uses (device:port pairs, the
 // lower end first), so a flapped Link is findable on the page.
+// dirMark reads which way the rate label's arrow points, from the two
+// directions' rates and the moving floor: "both" when both directions
+// move and are within 2x of each other, "ab" or "ba" for the moving
+// direction, null when nothing moves (the rate stays, the arrow goes).
+export function dirMark(abBps, baBps, floor = MOVING_FLOOR_BPS) {
+  const abUp = abBps != null && abBps >= floor;
+  const baUp = baBps != null && baBps >= floor;
+  if (abUp && baUp) {
+    const hot = Math.max(abBps, baBps);
+    const cold = Math.min(abBps, baBps);
+    if (cold > 0 && hot / cold <= 2) return "both";
+    return abBps >= baBps ? "ab" : "ba";
+  }
+  if (abUp) return "ab";
+  if (baUp) return "ba";
+  return null;
+}
+
 export function linkKey(link) {
   const a = link.a, b = link.b;
   const ka = a.device + ":" + a.name;

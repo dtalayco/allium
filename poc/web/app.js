@@ -7,7 +7,7 @@ import {
   heatSteps, heatClass, heatLabel, linkHeat, linkKey, linkState,
   deviceProblem, fmtBits, fmtPct, fmtTime, relativeClass, heatBounds,
   MOVING_FLOOR_BPS, sparkSeries, sparkPath, ghostLinks, fabricLayout,
-  bundleLinks, unitState,
+  bundleLinks, unitState, dirMark,
 } from "./util.js";
 
 const API = "api/v1"; // same origin, the controller serves both
@@ -231,10 +231,10 @@ function baseStyle() {
         // for several Links.
         width: (el) => (el.data("bundle") ? 3.5 : 2),
         "line-color": "#33415C",
-        "target-arrow-color": "#33415C",
-        "target-arrow-shape": "triangle",
+        // No arrowheads: a Link runs in both directions, so an arrow
+        // on every edge would only assert one. Which direction is
+        // busy is what the rate label's arrow says (dirSuffix).
         "curve-style": "straight",
-        "arrow-scale": 0.7,
         "label": "",
         "font-family": "ui-monospace, SF Mono, Menlo, Consolas, monospace",
         "font-size": 10.5,
@@ -272,6 +272,31 @@ function baseStyle() {
 // touches positions or structure, so a rates event is cheap. The
 // color class follows the active scale: absolute is the fraction of
 // port speed, relative is a log scale across what is moving now.
+// dirSuffix turns dirMark's answer into the arrow after the rate.
+// The arrow follows the edge's geometry: up/down on the spine-leaf
+// rows, left/right where a Link runs across. "ab" is source to
+// target, "ba" the other way.
+const FLIP = { "↓": "↑", "↑": "↓", "→": "←", "←": "→" };
+const dirSuffix = (e, l) => {
+  const abB = l.a_to_b && l.a_to_b.sent ? l.a_to_b.sent.bps : null;
+  const baB = l.b_to_a && l.b_to_a.sent ? l.b_to_a.sent.bps : null;
+  const mark = dirMark(abB, baB);
+  if (!mark) return "";
+  // A straight edge runs from its source node to its target node, so
+  // the position vector between them is the edge's direction. This
+  // layout stacks rows (spines top, leaves below, hosts bottom), so
+  // an edge between rows reads up or down; only a same-row edge
+  // (none in a spine-leaf fabric) reads across.
+  const s = e.source().position();
+  const t = e.target().position();
+  const dx = t.x - s.x;
+  const dy = t.y - s.y;
+  const vert = dy !== 0;
+  if (mark === "both") return " " + (vert ? "↕" : "↔");
+  const along = vert ? (dy > 0 ? "↓" : "↑") : (dx > 0 ? "→" : "←");
+  return " " + (mark === "ab" ? along : FLIP[along]);
+};
+
 function refreshHeats() {
   if (!cy || !state.links) return;
   const units = unitsOf(state.links.links);
@@ -316,15 +341,17 @@ function refreshHeats() {
     if (wrong) e.addClass("bad");
     else if (st === "one-sided") e.addClass("one-sided");
     e.style("line-color", color);
-    e.style("target-arrow-color", color);
     if (cls) e.addClass(cls);
     const rank = cls ? Number(cls.slice(1)) : -1;
     const isSel = state.selected && state.selected.kind === "link" && state.selected.key === e.id();
     // A ghost edge is labeled with what is wrong with it. A real edge
-    // is labeled with the bit rate of the direction that set its heat
-    // (at lab scale the utilization rounds to 0.0%, which tells the
-    // eye nothing); the percentage stays in the detail panel.
-    e.style("label", ghost ? ghost : isSel || rank >= 2 ? fmtBits(heat.valueBps) : "");
+    // is labeled with the bit rate of the direction that set its heat,
+    // plus an arrow for which direction it is: the two-way arrow means
+    // both directions move, within 2x of each other (dirMark). At lab
+    // scale the utilization rounds to 0.0%, which tells the eye
+    // nothing; the exact per-direction numbers stay in the detail
+    // panel.
+    e.style("label", ghost ? ghost : isSel || rank >= 2 ? fmtBits(heat.valueBps) + dirSuffix(e, l) : "");
   });
   cy.nodes().forEach((n) => {
     n.removeClass("bad sel");

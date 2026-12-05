@@ -195,6 +195,20 @@ icons) is decoration and holds no number.
   (`node[kind=host]`, a bare `border-radius`); class-based selectors
   work. Kept to literals and classes.
 
+### Edge direction (owner tune, pass 1)
+
+The first build put a single arrowhead on every fabric edge. The
+owner's call: a Link runs both ways, so one arrowhead asserts a
+direction that does not exist, and two arrowheads on every edge would
+assert nothing (all edges are two-way). Arrowheads are off. Which
+direction is busy now lives in the rate label: the hotter direction's
+rate plus an arrow along the edge's geometry (`↑`/`↓` on the spine-leaf
+rows, `←`/`→` across), and a two-way arrow (`↕`/`↔`) when both
+directions are over the moving floor and within 2x of each other. The
+decision is pure and planted (`dirMark`); the geometry is Cytoscape's
+`edge.parallel()`. Exact per-direction numbers were always in the
+detail panel; the map now says which way, the panel says how much.
+
 ### No-lab and empty states
 
 * The page reads the same endpoints the fake Driver backs, so it can

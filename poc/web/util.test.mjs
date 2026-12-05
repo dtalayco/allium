@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import {
   heatClass, heatLabel, sentUtilization, linkHeat, linkKey, linkState,
   relativeClass, heatBounds, fmtBits, fmtPct, sparkSeries, sparkPath,
-  ghostLinks, fabricLayout, bundleLinks, unitState,
+  ghostLinks, fabricLayout, bundleLinks, unitState, dirMark,
 } from "./util.js";
 
 let n = 0;
@@ -233,6 +233,28 @@ check("unitState: the worst member's state wins", () => {
   };
   assert.equal(unitState(b, oneSided), "one-sided");
   assert.equal(unitState(bundleA, down), "ok", "a Link outside the bundle is not affected");
+});
+
+// --- direction mark: which way the rate label's arrow points ------
+// dirMark is the pure half of the label's direction arrow; the
+// geometry (up/down vs left/right) is applied in web/app.js.
+
+check("dirMark: both directions moving within 2x -> both", () => {
+  assert.equal(dirMark(858000, 858000), "both");
+  assert.equal(dirMark(600000, 300000), "both", "exactly 2x is still comparable");
+  assert.equal(dirMark(600000, 299999), "ab", "over 2x names the hotter direction");
+});
+
+check("dirMark: one direction moving -> its direction", () => {
+  assert.equal(dirMark(500000, 100), "ab");
+  assert.equal(dirMark(100, 500000), "ba");
+  assert.equal(dirMark(500000, null), "ab", "a missing direction cannot move");
+});
+
+check("dirMark: nothing over the moving floor -> null", () => {
+  assert.equal(dirMark(999, 999), null);
+  assert.equal(dirMark(null, null), null);
+  assert.equal(dirMark(1000, 1), "ab", "the floor itself counts as moving");
 });
 
 check("relative: quietest h0, busiest h4, mid of a 100x range h2", () => {

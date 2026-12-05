@@ -319,14 +319,17 @@ What it shows:
   they are drawn as attachments, with no numbers.
 * Every Link's color is its current utilization, updated live from
   `GET /api/v1/events` — no reload, no polling. The edge label is the
-  absolute bit rate; the color scale is relative by default (log,
-  across the Links moving right now) with an on-page toggle to
-  absolute (fraction of port speed). Links moving within 2× of each
-  other read the same warm color: the log rank has no spread to rank
-  on, and the data — not noise — sets the color. A Link the diff says
-  is `down`, `missing` or `miswired` is drawn as a red dashed ghost
-  from the diff's intended ends, because a Link that is not discovered
-  is not in `/links`.
+  hotter direction's rate with an arrow for which way it runs, and a
+  two-way arrow when both directions move within 2x of each other;
+  the edges carry no arrowheads, because a Link is two-way and an
+  arrow on every line would only assert one. The color scale is
+  relative by default (log, across the Links moving right now) with an
+  on-page toggle to absolute (fraction of port speed). Links moving
+  within 2× of each other read the same warm color: the log rank has
+  no spread to rank on, and the data — not noise — sets the color. A
+  Link the diff says is `down`, `missing` or `miswired` is drawn as a
+  red dashed ghost from the diff's intended ends, because a Link that
+  is not discovered is not in `/links`.
 * Two or more parallel Links between the same two Devices are drawn
   as one thicker edge (a bundle), labeled with the summed rate; the
   detail panel shows each member's own rate, so an ECMP imbalance
