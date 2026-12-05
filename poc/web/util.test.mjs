@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import {
   heatClass, heatLabel, sentUtilization, linkHeat, linkKey, linkState,
   relativeClass, heatBounds, fmtBits, fmtPct, sparkSeries, sparkPath,
-  ghostLinks, fabricLayout,
+  ghostLinks, fabricLayout, bundleLinks, unitState,
 } from "./util.js";
 
 let n = 0;
@@ -154,6 +154,86 @@ check("ghostLinks: a discrepancy with no intended ends is not a ghost", () => {
 });
 
 // --- the relative scale ----------------------------------------------
+
+// --- bundles: parallel Links between the same Devices ---------------
+// The no-lab demo runs a two-Link bundle with a 70/30 split. These
+// checks pin the grouping the map renders: one unit per device pair,
+// directions aligned by device, rates summed, state the worst of the
+// members'.
+
+const bundleA = {
+  a: { device: "leaf1", name: "Ethernet0" }, b: { device: "spine1", name: "Ethernet0" },
+  a_to_b: { sent: { bps: 630000, pps: 45, utilization: 6.3e-6 } },
+  b_to_a: { sent: { bps: 630000, pps: 45, utilization: 6.3e-6 } },
+};
+const bundleB = {
+  // listed with the other end first: alignment is by device, not order
+  a: { device: "spine1", name: "Ethernet4" }, b: { device: "leaf1", name: "Ethernet4" },
+  a_to_b: { sent: { bps: 270000, pps: 19, utilization: 2.7e-6 } },
+  b_to_a: { sent: { bps: 270000, pps: 19, utilization: 2.7e-6 } },
+};
+const bundleC = {
+  a: { device: "leaf3", name: "Ethernet0" }, b: { device: "spine1", name: "Ethernet12" },
+  a_to_b: { sent: { bps: 900000, pps: 64, utilization: 9e-6 } },
+  b_to_a: { sent: { bps: 900000, pps: 64, utilization: 9e-6 } },
+};
+
+check("bundle: parallel Links group into one unit, summed by direction", () => {
+  const units = bundleLinks([bundleA, bundleB, bundleC]);
+  assert.equal(units.length, 2, "one unit per device pair");
+  const b = units.find((u) => u.members);
+  assert.ok(b, "the two leaf1<->spine1 Links group into a bundle");
+  assert.equal(b.key, "leaf1<->spine1");
+  assert.equal(b.a.device, "leaf1");
+  assert.equal(b.b.device, "spine1");
+  assert.equal(b.members.length, 2);
+  assert.equal(b.a_to_b.sent.bps, 900000);
+  assert.equal(b.b_to_a.sent.bps, 900000);
+  assert.equal(b.a_to_b.sent.utilization, 9e-6);
+  assert.equal(linkHeat(b).valueBps, 900000);
+  assert.ok(units.find((u) => !u.members && u === bundleC), "a single Link passes through");
+});
+
+check("bundle: a member without sent data leaves the direction null", () => {
+  const broken = { ...bundleB, b_to_a: { sent: null } };
+  const units = bundleLinks([bundleA, broken]);
+  const b = units.find((u) => u.members);
+  // broken's leaf1->spine1 side is missing, so that direction says
+  // nothing rather than sum what one of two members reports:
+  assert.equal(b.a_to_b, null, "nothing the API does not back");
+  assert.equal(b.b_to_a.sent.bps, 900000, "the other direction is complete");
+});
+
+check("bundle: a single Link is not a bundle", () => {
+  const units = bundleLinks([bundleA]);
+  assert.equal(units.length, 1);
+  assert.equal(units[0], bundleA);
+});
+
+check("unitState: the worst member's state wins", () => {
+  const units = bundleLinks([bundleA, bundleB]);
+  const b = units.find((u) => u.members);
+  assert.equal(unitState(b, null), "ok");
+  const down = {
+    discrepancies: [{
+      kind: "down",
+      intended: {
+        a: { device: "leaf1", name: "Ethernet4" },
+        b: { device: "spine1", name: "Ethernet4" },
+      },
+    }],
+  };
+  assert.equal(unitState(b, down), "down");
+  const oneSided = {
+    inconsistencies: [{
+      kind: "one-sided",
+      local: { device: "leaf1", name: "Ethernet0" },
+      remote: { device: "spine1", name: "Ethernet0" },
+    }],
+  };
+  assert.equal(unitState(b, oneSided), "one-sided");
+  assert.equal(unitState(bundleA, down), "ok", "a Link outside the bundle is not affected");
+});
 
 check("relative: quietest h0, busiest h4, mid of a 100x range h2", () => {
   assert.equal(relativeClass(1e-6, 1e-6, 1e-4), "h0");

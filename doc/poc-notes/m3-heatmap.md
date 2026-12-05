@@ -284,9 +284,13 @@ recorded here rather than in the model's table:
 
 ## Carried forward
 
-* **Parallel-links view** (stretch): with a `tgen -links` fabric, an
-  ECMP imbalance across a bundle should be visible on the map — the
-  Emergent Behavior hook from poc.md. Not in this milestone.
+* **Parallel-links view.** The map now groups parallel Links between
+  the same Devices into a bundle: one thicker edge labeled with the
+  summed rate, and a detail panel that shows each member's own rate,
+  so an ECMP imbalance is visible. Verified against the no-lab demo
+  (`make fake-up`), which runs a bundle split 70/30; a lab
+  verification needs a `tgen -links` fabric, which this lab does not
+  have. `?bundles=0` turns the grouping off.
 * **The write path** (M4): flapping today uses webmesh out-of-band;
   M4 gives the controller a verified write path for Virtual Networks.
 * **Cytoscape version pin**: 3.33.1 has the creation-time position

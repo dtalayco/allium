@@ -327,10 +327,27 @@ What it shows:
   is `down`, `missing` or `miswired` is drawn as a red dashed ghost
   from the diff's intended ends, because a Link that is not discovered
   is not in `/links`.
+* Two or more parallel Links between the same two Devices are drawn
+  as one thicker edge (a bundle), labeled with the summed rate; the
+  detail panel shows each member's own rate, so an ECMP imbalance
+  across a bundle is visible. `?bundles=0` draws every Link
+  separately instead.
 * Clicking a Link shows both directions' rates, utilization, and a
   history sparkline from the history endpoint; clicking a Device
   shows its Interfaces and problems. Clicking a host shows its
   attachment and says a host has no counters.
+
+### No lab needed
+
+`make fake-up` runs the same controller against a built-in demo
+network: no lab, no docker, one command. The demo fabric has two
+flows (one over a two-Link bundle split 70/30), a down Link, and the
+hosts — so the map moves, the ghost draws, and the bundle view has
+something to show, on any machine:
+
+```sh
+make fake-up            # map at http://localhost:8080, nothing else needed
+```
 
 Make it move (lab up, controller up):
 

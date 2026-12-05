@@ -10,7 +10,9 @@
 // -event-rates. It runs until it receives an interrupt or termination
 // signal, then exits cleanly.
 //
-// With no -switches it serves an empty network.
+// With no -switches it serves an empty network. With -fixture it runs
+// the same controller against an in-memory fake network (a no-lab
+// demo), whose optional traffic section keeps Links busy.
 package main
 
 import (
@@ -31,6 +33,7 @@ import (
 
 	"github.com/dtalayco/allium/poc/internal/api"
 	"github.com/dtalayco/allium/poc/internal/driver"
+	"github.com/dtalayco/allium/poc/internal/driver/fake"
 	"github.com/dtalayco/allium/poc/internal/driver/sonic"
 	"github.com/dtalayco/allium/poc/internal/intent"
 	"github.com/dtalayco/allium/poc/internal/model"
@@ -77,6 +80,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	eventRates := fs.Duration("event-rates", 0, "`interval` between rates events on the event stream; at least -counter-poll, which is the default")
 	switches := fs.String("switches", "",
 		"SONiC switches to manage, as space-separated `name=host:port` pairs (the port of each switch's Redis)")
+	fixture := fs.String("fixture", "",
+		"fake Driver fixture `file`: run against an in-memory network instead of switches (a no-lab demo); -switches must be empty")
 	topology := fs.String("topology", "", "sonic-lab topology.yml `file` to use as the Intended topology")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errFlagParse, err)
@@ -96,6 +101,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var fakeNet *fake.Network
+	if *fixture != "" {
+		if *switches != "" {
+			return errors.New("-fixture and -switches are mutually exclusive")
+		}
+		fakeNet, err = fake.LoadFile(*fixture)
+		if err != nil {
+			return err
+		}
+	}
 	var intended *model.Topology
 	var lab *intent.SonicLab
 	if *topology != "" {
@@ -111,19 +126,31 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	chassis := &sonic.ChassisMap{}
 	var sonics []*sonic.Driver
 	var drivers []driver.Driver
+	prepare := func(ctx context.Context) error { return sonic.LearnChassis(ctx, chassis, sonics...) }
 	defer func() {
 		for _, d := range drivers {
 			_ = d.Close()
 		}
 	}()
-	for _, cfg := range cfgs {
-		cfg.Chassis = chassis
-		d, err := sonic.New(cfg)
-		if err != nil {
-			return err
+	if fakeNet != nil {
+		for _, dev := range fakeNet.Devices() {
+			d, err := fakeNet.Driver(dev)
+			if err != nil {
+				return err
+			}
+			drivers = append(drivers, d)
 		}
-		sonics = append(sonics, d)
-		drivers = append(drivers, d)
+		prepare = func(context.Context) error { return nil }
+	} else {
+		for _, cfg := range cfgs {
+			cfg.Chassis = chassis
+			d, err := sonic.New(cfg)
+			if err != nil {
+				return err
+			}
+			sonics = append(sonics, d)
+			drivers = append(drivers, d)
+		}
 	}
 
 	p := poller.New(poller.Config{
@@ -132,7 +159,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		Interval: *interval,
 		// The controller cannot tell when a switch has been recreated
 		// with a new chassis ID, so it re-learns them on every pass.
-		Prepare: func(ctx context.Context) error { return sonic.LearnChassis(ctx, chassis, sonics...) },
+		Prepare: prepare,
 		Logger:  logger,
 	})
 
@@ -177,6 +204,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = p.Run(ctx) })
 	wg.Go(func() { _ = counters.Run(ctx) })
+	if fakeNet != nil {
+		wg.Go(func() { fakeNet.Run(ctx) })
+	}
 	// Run ends the event streams when ctx is done, which lets Shutdown
 	// finish.
 	wg.Go(func() { _ = apiSrv.Run(ctx) })

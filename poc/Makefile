@@ -6,7 +6,7 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test web-test lint fmt clean topo-up topo-down lab-test controller-up
+.PHONY: all build test web-test lint fmt clean topo-up topo-down lab-test controller-up fake-up
 
 all: lint test web-test build
 
@@ -54,3 +54,9 @@ lab-test:
 # http://localhost:8080 (make topo-up first).
 controller-up:
 	./lab/controller-up.sh
+
+# Run the controller against the built-in demo network: no lab, no
+# docker, the map still moves (two flows, one down Link, a bundle with
+# a 70/30 split). The API is on http://localhost:8080.
+fake-up: build
+	./bin/allium -fixture lab/fixture-demo.yaml -topology lab/demo-topology.yml

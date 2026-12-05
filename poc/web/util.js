@@ -126,6 +126,69 @@ export function linkKey(link) {
   return ka < kb ? ka + "<->" + kb : kb + "<->" + ka;
 }
 
+// bundleKey is the map's identity for parallel Links: the device
+// pair, the lower name first. Unlike linkKey it names no Interfaces,
+// so every Link between the same two Devices shares it.
+export function bundleKey(devA, devB) {
+  return devA < devB ? devA + "<->" + devB : devB + "<->" + devA;
+}
+
+// bundleLinks groups the discovered Links by device pair. A pair
+// with one Link comes back as that Link; a pair with two or more
+// comes back as a bundle: one entry with each direction's sent rate
+// summed over the members, aligned by device (members may list
+// either end first), and utilization summed when every member has a
+// speed. A member without sent data leaves the direction null — the
+// bundle says nothing it cannot back.
+export function bundleLinks(links) {
+  const groups = new Map();
+  for (const l of links || []) {
+    const k = bundleKey(l.a.device, l.b.device);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(l);
+  }
+  const out = [];
+  for (const [k, members] of groups) {
+    if (members.length === 1) {
+      out.push(members[0]);
+      continue;
+    }
+    const [a, b] = k.split("<->");
+    const dir = (fromDev) => {
+      let bps = 0, pps = 0, util = 0, haveUtil = true;
+      for (const m of members) {
+        const d = m.a.device === fromDev ? m.a_to_b : m.b_to_a;
+        const s = d && d.sent;
+        if (!s || s.bps == null) return null;
+        bps += s.bps;
+        pps += s.pps || 0;
+        if (s.utilization == null) haveUtil = false;
+        else util += s.utilization;
+      }
+      return { sent: { bps, pps, utilization: haveUtil ? util : null } };
+    };
+    out.push({
+      key: k, a: { device: a }, b: { device: b }, members,
+      a_to_b: dir(a), b_to_a: dir(b),
+    });
+  }
+  return out;
+}
+
+// unitState is linkState over a unit: a Link's own state, or the
+// worst of the members' for a bundle — one down member makes the
+// bundle wrong.
+export function unitState(u, diff) {
+  if (!u.members) return linkState(u, diff);
+  const rank = { ok: 0, "one-sided": 1, unexpected: 2, miswired: 3, down: 4 };
+  let worst = "ok";
+  for (const m of u.members) {
+    const s = linkState(m, diff);
+    if (rank[s] > rank[worst]) worst = s;
+  }
+  return worst;
+}
+
 // linkState says what is wrong with a Link, from the diff body that
 // the event stream carries: "down" when a discrepancy of kind down
 // or miswired names it, "one-sided" when an inconsistency does,

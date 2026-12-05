@@ -7,10 +7,25 @@ import {
   heatSteps, heatClass, heatLabel, linkHeat, linkKey, linkState,
   deviceProblem, fmtBits, fmtPct, fmtTime, relativeClass, heatBounds,
   MOVING_FLOOR_BPS, sparkSeries, sparkPath, ghostLinks, fabricLayout,
+  bundleLinks, unitState,
 } from "./util.js";
 
 const API = "api/v1"; // same origin, the controller serves both
 const $ = (id) => document.getElementById(id);
+
+// The bundle view draws two or more parallel Links between the same
+// Devices as one edge: one line per device pair on the map, and each
+// member's own rate in the detail panel, where an ECMP imbalance is
+// visible. ?bundles=0 turns it off: every Link is drawn separately,
+// as before.
+const BUNDLE_VIEW = new URLSearchParams(location.search).get("bundles") !== "0";
+
+// unitsOf is what the map renders as fabric edges: the Links grouped
+// by device pair with the bundle view on, the Links as-is with it
+// off. unitId is a unit's edge id: the bundle key for a bundle, the
+// link key for a Link.
+const unitsOf = (links) => (BUNDLE_VIEW ? bundleLinks(links) : links);
+const unitId = (u) => (u.members ? u.key : linkKey(u));
 
 // ---- state ------------------------------------------------------
 
@@ -84,11 +99,16 @@ function elementsFromLinks() {
       });
   };
   const edges = [];
-  for (const l of state.links.links) {
-    addNode(l.a.device, "switch");
-    addNode(l.b.device, "switch");
+  for (const u of unitsOf(state.links.links)) {
+    addNode(u.a.device, "switch");
+    addNode(u.b.device, "switch");
+    // A bundle is one edge between the two Devices; a Link is one
+    // edge between its two Interfaces' Devices. Both carry the unit
+    // they were drawn with.
     edges.push({
-      data: { id: linkKey(l), source: l.a.device, target: l.b.device, link: l },
+      data: u.members
+        ? { id: u.key, source: u.a.device, target: u.b.device, link: u, bundle: u.members.length }
+        : { id: linkKey(u), source: u.a.device, target: u.b.device, link: u },
     });
   }
   // Intended Links the diff says are not discovered (down, missing,
@@ -207,7 +227,9 @@ function baseStyle() {
     {
       selector: "edge",
       style: {
-        width: 2,
+        // A bundle edge is drawn a little thicker: one line stands
+        // for several Links.
+        width: (el) => (el.data("bundle") ? 3.5 : 2),
         "line-color": "#33415C",
         "target-arrow-color": "#33415C",
         "target-arrow-shape": "triangle",
@@ -236,10 +258,12 @@ function baseStyle() {
         "target-arrow-shape": "none",
       },
     },
-    { selector: "edge.sel", style: { width: 5 } },
+    { selector: "edge.sel", style: { width: (el) => (el.data("bundle") ? 6.5 : 5) } },
     ...heatSteps.map((s) => ({
       selector: "edge." + s.cls,
-      style: { width: 2 + Number(s.cls.slice(1)) * 1.1 },
+      style: {
+        width: (el) => 2 + Number(s.cls.slice(1)) * 1.1 + (el.data("bundle") ? 1.5 : 0),
+      },
     })),
   ];
 }
@@ -250,16 +274,17 @@ function baseStyle() {
 // port speed, relative is a log scale across what is moving now.
 function refreshHeats() {
   if (!cy || !state.links) return;
-  const [lo, hi] = state.scale === "relative" ? heatBounds(state.links.links) : [null, null];
-  // The edges hold the Link they were drawn with, but rates arrive on
+  const units = unitsOf(state.links.links);
+  const [lo, hi] = state.scale === "relative" ? heatBounds(units) : [null, null];
+  // The edges hold the unit they were drawn with, but rates arrive on
   // every event without a structural change: rebind each edge to the
-  // Link it is now, so the map shows the latest pass, not a snapshot.
+  // unit it is now, so the map shows the latest pass, not a snapshot.
   // A ghost (not in /links) keeps its Intended Link.
-  const byKey = new Map();
-  for (const l of state.links.links) byKey.set(linkKey(l), l);
+  const byId = new Map();
+  for (const u of units) byId.set(unitId(u), u);
   cy.edges().forEach((e) => {
     if (e.data("attachment")) return;
-    const cur = byKey.get(e.id());
+    const cur = byId.get(e.id());
     if (cur) e.data("link", cur);
     const l = e.data("link");
     if (!l) return;
@@ -278,10 +303,10 @@ function refreshHeats() {
           : lo != null
             ? "h0"
             : null;
-    const st = linkState(l, state.diff);
+    const st = unitState(l, state.diff);
     // A ghost is an Intended Link the diff says is not discovered:
     // down, missing or miswired. It is always wrong, so always bad —
-    // linkState only re-derives discovered Links, and a ghost is not
+    // unitState only re-derives discovered units, and a ghost is not
     // one of them.
     const ghost = e.data("ghost");
     const wrong = ghost != null || st === "down" || st === "miswired";
@@ -404,6 +429,12 @@ function directionRow(dir, cls) {
 }
 
 function renderLinkPanel(key) {
+  // With the bundle view on, the key may be a bundle (a device pair):
+  // show the aggregate and each member's own rate.
+  if (BUNDLE_VIEW) {
+    const b = bundleLinks(state.links.links).find((u) => u.members && u.key === key);
+    if (b) return renderBundlePanel(b);
+  }
   const l = state.links.links.find((x) => linkKey(x) === key);
   if (!l) {
     // Not discovered: is it a ghost the diff is drawing? Then show
@@ -456,6 +487,56 @@ function renderLinkPanel(key) {
       <code>/api/v1/devices/{name}/interfaces/{iface}/history</code>.
     </div>`;
   drawSparks();
+}
+
+// renderBundlePanel shows a bundle: the aggregate at the top, then
+// each member's own rates. This is where an ECMP imbalance is
+// visible: the bar is the member's share of the bundle's busiest
+// direction. The API reports each Link separately; the bundle is a
+// view over them, so nothing is shown the API does not back.
+function renderBundlePanel(b) {
+  const heat = linkHeat(b);
+  const totAB = b.a_to_b && b.a_to_b.sent ? b.a_to_b.sent.bps : null;
+  const totBA = b.b_to_a && b.b_to_a.sent ? b.b_to_a.sent.bps : null;
+  const tot = Math.max(totAB || 0, totBA || 0);
+  const agg = (dir, from, to) => {
+    const s = dir && dir.sent;
+    return `<div class="dir">
+      <span class="path">${esc(from)} → ${esc(to)}</span>
+      <span class="val"><b>${s ? fmtBits(s.bps) : "—"}</b>
+        <span class="u">${s && s.pps != null ? Math.round(s.pps) + " pps" : ""}</span></span>
+    </div>`;
+  };
+  const rows = b.members.map((m) => {
+    const h = linkHeat(m);
+    const ab = m.a_to_b && m.a_to_b.sent ? m.a_to_b.sent.bps : null;
+    const ba = m.b_to_a && m.b_to_a.sent ? m.b_to_a.sent.bps : null;
+    const u = h.value == null ? null : h.value;
+    const share = h.valueBps != null && tot ? Math.round((100 * h.valueBps) / tot) : null;
+    return `<div class="dir">
+      <span class="path">${esc(m.a.device)}:${esc(m.a.name)} ⇄ ${esc(m.b.device)}:${esc(m.b.name)}</span>
+      <span class="val"><b>${h.valueBps == null ? "—" : fmtBits(h.valueBps)}</b>
+        <span class="u">${ab == null ? "" : fmtBits(ab)} → · ${ba == null ? "" : fmtBits(ba)} ←</span></span>
+      <div class="bar"><i class="${u == null ? "nodata" : heatClass(u)}" style="width:${share == null ? 0 : share}%"></i></div>
+      <span class="path">${share == null ? "no data" : share + "% of the bundle"}</span>
+    </div>`;
+  }).join("");
+  $("panel-body").innerHTML = `
+    <h2>${esc(b.a.device)} ⇄ ${esc(b.b.device)}</h2>
+    <div class="sub">bundle · ${b.members.length} Links ·
+      ${heat.value == null ? "no data" : heatLabel(heat.cls) + " · " + fmtBits(heat.valueBps)}</div>
+    ${agg(b.a_to_b, b.a.device, b.b.device)}
+    ${agg(b.b_to_a, b.b.device, b.a.device)}
+    <div class="panel-title">MEMBERS</div>
+    ${rows}
+    <div class="detail-note">
+      <span class="badge">BUNDLE</span>
+      <br>The API reports each Link separately; this panel groups the
+      Links between the two Devices. The top rows are their sum, each
+      member row is its own sent counters, per direction, from
+      <code>/api/v1/links</code>. A member carrying most of the
+      bundle's traffic shows a wide bar — an ECMP imbalance.
+    </div>`;
 }
 
 function renderDevicePanel(name) {
@@ -640,7 +721,7 @@ function applyLinksBody(raw, kind) {
     // Link moved between discovered and ghost (a flap). Compare the
     // union of keys (present in the graph or intended to be) and,
     // separately, which of them are ghosts.
-    const want = new Set([...body.links.map(linkKey), ...ghostLinks(state.diff).map(linkKey)]);
+    const want = new Set([...unitsOf(body.links).map(unitId), ...ghostLinks(state.diff).map(linkKey)]);
     const wantGhost = new Set(ghostLinks(state.diff).map(linkKey));
     const have = new Set();
     const haveGhost = new Set();

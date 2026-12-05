@@ -1,0 +1,125 @@
+# The Intended topology that goes with lab/fixture-demo.yaml: the
+# same fabric, plus the hosts (which the fake network does not model —
+# they run no LLDP). Used by the no-lab demo so the map shows the
+# hosts under their leaves, exactly as with the real lab.
+topology:
+    name: spine-leaf-2x4-demo
+    switches:
+        leaf1:
+            role: leaf
+            asn: 65100
+            ports:
+                Ethernet0: {}
+                Ethernet4: {}
+                Ethernet8: {}
+                Ethernet12: {}
+        leaf2:
+            role: leaf
+            asn: 65101
+            ports:
+                Ethernet0: {}
+                Ethernet4: {}
+                Ethernet8: {}
+        leaf3:
+            role: leaf
+            asn: 65102
+            ports:
+                Ethernet0: {}
+                Ethernet4: {}
+                Ethernet8: {}
+        leaf4:
+            role: leaf
+            asn: 65103
+            ports:
+                Ethernet0: {}
+                Ethernet8: {}
+        spine1:
+            role: spine
+            asn: 65000
+            ports:
+                Ethernet0: {}
+                Ethernet4: {}
+                Ethernet8: {}
+                Ethernet12: {}
+        spine2:
+            role: spine
+            asn: 65001
+            ports:
+                Ethernet0: {}
+                Ethernet4: {}
+                Ethernet8: {}
+                Ethernet12: {}
+    hosts:
+        host1:
+            ports:
+                Ethernet0: {}
+        host2:
+            ports:
+                Ethernet0: {}
+        host3:
+            ports:
+                Ethernet0: {}
+        host4:
+            ports:
+                Ethernet0: {}
+    links:
+        - endpoints:
+            - device: spine1-linux
+              port: Ethernet0
+            - device: leaf1-linux
+              port: Ethernet0
+        - endpoints:
+            - device: spine1-linux
+              port: Ethernet4
+            - device: leaf1-linux
+              port: Ethernet4
+        - endpoints:
+            - device: spine2-linux
+              port: Ethernet0
+            - device: leaf1-linux
+              port: Ethernet8
+        - endpoints:
+            - device: spine1-linux
+              port: Ethernet8
+            - device: leaf2-linux
+              port: Ethernet0
+        - endpoints:
+            - device: spine2-linux
+              port: Ethernet4
+            - device: leaf2-linux
+              port: Ethernet4
+        - endpoints:
+            - device: spine1-linux
+              port: Ethernet12
+            - device: leaf3-linux
+              port: Ethernet0
+        - endpoints:
+            - device: spine2-linux
+              port: Ethernet8
+            - device: leaf3-linux
+              port: Ethernet4
+        - endpoints:
+            - device: spine2-linux
+              port: Ethernet12
+            - device: leaf4-linux
+              port: Ethernet0
+        - endpoints:
+            - device: leaf1-linux
+              port: Ethernet12
+            - device: host1
+              port: Ethernet0
+        - endpoints:
+            - device: leaf2-linux
+              port: Ethernet8
+            - device: host2
+              port: Ethernet0
+        - endpoints:
+            - device: leaf3-linux
+              port: Ethernet8
+            - device: host3
+              port: Ethernet0
+        - endpoints:
+            - device: leaf4-linux
+              port: Ethernet8
+            - device: host4
+              port: Ethernet0
