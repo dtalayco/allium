@@ -476,14 +476,14 @@ function renderLinkPanel(key) {
     <div class="sub">heat ${heat.value == null ? "no data" : heatLabel(heat.cls) + " · " + fmtBits(heat.valueBps)}
       ${l.intended ? "" : "· not in intent"}</div>
     ${rows.join("")}
-    <div class="panel-title">HISTORY — OUT RATE</div>
+    <div class="panel-title">HISTORY: OUT RATE</div>
     ${slot(l.a_to_b)}
     ${slot(l.b_to_a)}
     <div class="detail-note">
       ${st === "ok" ? `<span class="badge good">AGREES WITH INTENT</span>`
         : `<span class="badge bad">${esc(st.toUpperCase())}</span>`}
       <br>Numbers are the sent end's own counters, per direction, from
-      <code>/api/v1/links</code>; history from
+      <code>/api/v1/links</code>. The history is from
       <code>/api/v1/devices/{name}/interfaces/{iface}/history</code>.
     </div>`;
   drawSparks();
@@ -531,11 +531,11 @@ function renderBundlePanel(b) {
     ${rows}
     <div class="detail-note">
       <span class="badge">BUNDLE</span>
-      <br>The API reports each Link separately; this panel groups the
-      Links between the two Devices. The top rows are their sum, each
-      member row is its own sent counters, per direction, from
+      <br>The API reports each Link separately. This panel groups the
+      Links between the two Devices, and the top rows are their sum.
+      Each member row shows its own sent counters, per direction, from
       <code>/api/v1/links</code>. A member carrying most of the
-      bundle's traffic shows a wide bar — an ECMP imbalance.
+      bundle's traffic shows a wide bar, which is the ECMP imbalance.
     </div>`;
 }
 
@@ -593,7 +593,7 @@ function renderDevicePanel(name) {
         return out != null && (!best || out > best.out) ? { name: i.name, out } : best;
       }, null);
       const spark = busiest
-        ? `<div class="panel-title">HISTORY — ${esc(busiest.name)} OUT</div>
+        ? `<div class="panel-title">HISTORY: ${esc(busiest.name)} OUT</div>
            <div class="dir"><div class="spark-slot" data-dev="${esc(d.name)}" data-iface="${esc(busiest.name)}"></div></div>`
         : "";
       $("panel-body").innerHTML = `
@@ -771,7 +771,7 @@ function setStream(s) {
   el.className = s === "live" ? "live" : "lost";
   if (s === "lost") {
     $("banner").hidden = false;
-    $("banner").textContent = "event stream lost — reconnecting, the map will catch up";
+    $("banner").textContent = "event stream lost: reconnecting, the map will catch up";
   } else {
     $("banner").hidden = true;
   }
@@ -815,7 +815,7 @@ async function firstPaint() {
     updateHeader(linkBody, linkBody.rates_at != null);
   } else {
     $("banner").hidden = false;
-    $("banner").textContent = "no passes yet — the controller is still reading the network";
+    $("banner").textContent = "no passes yet: the controller is still reading the network";
   }
   updateStatus();
   updateScaleUI();
