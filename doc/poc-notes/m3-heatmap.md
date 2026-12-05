@@ -154,6 +154,12 @@ icons) is decoration and holds no number.
   heat rather than claiming 90%+ of port speed. The numbers never
   change with the scale; the legend says which scale is coloring the
   map.
+* The moving set colors from low (h1) to hot (h4): the quietest Link
+  that moves still reads as moving, the quiet class (h0) belongs to
+  Links that are not moving, and the no-data color to Links that have
+  not reported. (Judge pass 1: at phone sizes the quietest moving Link
+  was previously the same color as idle Links, which read "off" when
+  they were one sixth of the top rate.)
 
 ### Scale numerics (the flicker)
 
@@ -202,11 +208,16 @@ owner's call: a Link runs both ways, so one arrowhead asserts a
 direction that does not exist, and two arrowheads on every edge would
 assert nothing (all edges are two-way). Arrowheads are off. Which
 direction is busy now lives in the rate label: the hotter direction's
-rate plus an arrow along the edge's geometry (`↑`/`↓` on the spine-leaf
-rows, `←`/`→` across), and a two-way arrow (`↕`/`↔`) when both
-directions are over the moving floor and within 2x of each other. The
-decision is pure and planted (`dirMark`); the geometry is Cytoscape's
-`edge.parallel()`. Exact per-direction numbers were always in the
+rate plus an arrow along the layout rows (`↑`/`↓` on the spine-leaf
+rows, `←`/`→` across), and the word "both" when both directions are
+over the moving floor and within 2x of each other. (The first attempt
+used a `↕` glyph; the pass-1 judge found it rendered like ":" at
+phone sizes, so the word won.) On a narrow stage (under 520 px) the
+map drops the edge labels entirely: the edge midpoints sit close
+enough that labels collide into each other, and the status bar plus
+the detail panel carry the numbers. The decision is pure and planted
+(`dirMark`); the geometry is the position vector between the edge's
+two endpoint nodes. Exact per-direction numbers were always in the
 detail panel; the map now says which way, the panel says how much.
 
 ### No-lab and empty states

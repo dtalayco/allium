@@ -51,6 +51,9 @@ body {
   display: grid;
   grid-template-rows: auto 1fr auto;
   height: 100vh;
+  /* Short viewports (landscape phones) fit the map first and scroll
+     the rest, instead of letting the stage paint over the status bar. */
+  overflow-y: auto;
 }
 
 /* --- top bar --------------------------------------------------- */
@@ -117,19 +120,24 @@ main {
   min-height: 0;
 }
 
+/* The stage is a two-row grid: the legend strip, then the map. The
+   legend is in flow, not an overlay, so it never covers a node on any
+   viewport; the map rows all start below it. */
 #stage {
   position: relative;
   min-width: 0;
+  min-height: 240px;
   border-right: 1px solid var(--panel-edge);
+  display: grid;
+  grid-template-rows: auto 1fr;
 }
 
-#graph { position: absolute; inset: 0; }
+#graph { position: relative; grid-row: 2; min-height: 0; }
 
 #legend {
-  position: absolute;
-  left: var(--s-4);
-  top: var(--s-3);
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  width: max-content;
+  margin: var(--s-2) var(--s-2) 0;
+  background: var(--panel);
   border: 1px solid var(--panel-edge);
   border-radius: 6px;
   padding: var(--s-2) var(--s-3);
@@ -172,9 +180,14 @@ main {
   color: var(--mute);
 }
 
+/* "no data" is a separate group from the heat ramp, so it gets its
+   own air and the label row does not parse as one phrase. */
+.legend-row .swatch:last-child,
+.legend-labels span:last-child { margin-left: var(--s-2); }
+
 #banner {
   position: absolute;
-  top: var(--s-3);
+  top: 92px; /* below the legend strip */
   left: 50%;
   transform: translateX(-50%);
   background: color-mix(in srgb, var(--bad) 18%, var(--panel));
@@ -326,7 +339,7 @@ main {
 
 @media (max-width: 900px) {
   main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
-  #stage { border-right: none; border-bottom: 1px solid var(--panel-edge); min-height: 380px; }
+  #stage { border-right: none; border-bottom: 1px solid var(--panel-edge); min-height: 240px; }
   #panel { max-height: 40vh; }
   #clock { order: 3; width: 100%; }
   #stream { margin-left: 0; }

@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 
 import {
   heatClass, heatLabel, sentUtilization, linkHeat, linkKey, linkState,
-  relativeClass, heatBounds, fmtBits, fmtPct, sparkSeries, sparkPath,
-  ghostLinks, fabricLayout, bundleLinks, unitState, dirMark,
+  relativeClass, relativeMovingClass, heatBounds, fmtBits, fmtPct,
+  sparkSeries, sparkPath, ghostLinks, fabricLayout, bundleLinks,
+  unitState, dirMark,
 } from "./util.js";
 
 let n = 0;
@@ -261,6 +262,13 @@ check("relative: quietest h0, busiest h4, mid of a 100x range h2", () => {
   assert.equal(relativeClass(1e-6, 1e-6, 1e-4), "h0");
   assert.equal(relativeClass(1e-4, 1e-6, 1e-4), "h4");
   assert.equal(relativeClass(1e-5, 1e-6, 1e-4), "h2");
+});
+
+check("relativeMovingClass: the moving set colors low to hot, h0 stays not-moving", () => {
+  assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-4), "h1", "the quietest moving Link is low, not the not-moving color");
+  assert.equal(relativeMovingClass(1e-4, 1e-6, 1e-4), "h4");
+  assert.equal(relativeMovingClass(1e-5, 1e-6, 1e-4), "h2");
+  assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-6), "h3", "a lone moving Link keeps the mid pin");
 });
 
 check("relative: one moving Link reads high, not hot", () => {

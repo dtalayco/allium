@@ -7,7 +7,7 @@ import {
   heatSteps, heatClass, heatLabel, linkHeat, linkKey, linkState,
   deviceProblem, fmtBits, fmtPct, fmtTime, relativeClass, heatBounds,
   MOVING_FLOOR_BPS, sparkSeries, sparkPath, ghostLinks, fabricLayout,
-  bundleLinks, unitState, dirMark,
+  bundleLinks, unitState, dirMark, relativeMovingClass,
 } from "./util.js";
 
 const API = "api/v1"; // same origin, the controller serves both
@@ -292,7 +292,7 @@ const dirSuffix = (e, l) => {
   const dx = t.x - s.x;
   const dy = t.y - s.y;
   const vert = dy !== 0;
-  if (mark === "both") return " " + (vert ? "↕" : "↔");
+  if (mark === "both") return " both";
   const along = vert ? (dy > 0 ? "↓" : "↑") : (dx > 0 ? "→" : "←");
   return " " + (mark === "ab" ? along : FLIP[along]);
 };
@@ -324,7 +324,7 @@ function refreshHeats() {
       state.scale === "absolute"
         ? heat.cls
         : moving
-          ? relativeClass(heat.value, lo, hi)
+          ? relativeMovingClass(heat.value, lo, hi)
           : lo != null
             ? "h0"
             : null;
@@ -346,12 +346,17 @@ function refreshHeats() {
     const isSel = state.selected && state.selected.kind === "link" && state.selected.key === e.id();
     // A ghost edge is labeled with what is wrong with it. A real edge
     // is labeled with the bit rate of the direction that set its heat,
-    // plus an arrow for which direction it is: the two-way arrow means
-    // both directions move, within 2x of each other (dirMark). At lab
-    // scale the utilization rounds to 0.0%, which tells the eye
-    // nothing; the exact per-direction numbers stay in the detail
-    // panel.
-    e.style("label", ghost ? ghost : isSel || rank >= 2 ? fmtBits(heat.valueBps) + dirSuffix(e, l) : "");
+    // plus the direction: "both" when both directions move within 2x
+    // of each other, an arrow for the moving one (dirMark). On a
+    // narrow stage the labels are dropped: at that width the edge
+    // midpoints sit close enough that they collide, and the status bar
+    // plus the detail panel carry the numbers. At lab scale the
+    // utilization rounds to 0.0%, which tells the eye nothing; the
+    // exact per-direction numbers stay in the detail panel.
+    const narrow = cy.container().clientWidth < 520;
+    e.style("label", ghost
+      ? (narrow ? "" : ghost)
+      : !narrow && (isSel || rank >= 2) ? fmtBits(heat.valueBps) + dirSuffix(e, l) : "");
   });
   cy.nodes().forEach((n) => {
     n.removeClass("bad sel");
@@ -500,7 +505,7 @@ function renderLinkPanel(key) {
   };
   $("panel-body").innerHTML = `
     <h2>${esc(l.a.device)}:${esc(l.a.name)} ⇄ ${esc(l.b.device)}:${esc(l.b.name)}</h2>
-    <div class="sub">heat ${heat.value == null ? "no data" : heatLabel(heat.cls) + " · " + fmtBits(heat.valueBps)}
+    <div class="sub">heat ${heat.value == null ? "no data" : heatLabel(displayHeatClass(heat)) + " · " + fmtBits(heat.valueBps)}
       ${l.intended ? "" : "· not in intent"}</div>
     ${rows.join("")}
     <div class="panel-title">HISTORY: OUT RATE</div>
@@ -551,7 +556,7 @@ function renderBundlePanel(b) {
   $("panel-body").innerHTML = `
     <h2>${esc(b.a.device)} ⇄ ${esc(b.b.device)}</h2>
     <div class="sub">bundle · ${b.members.length} Links ·
-      ${heat.value == null ? "no data" : heatLabel(heat.cls) + " · " + fmtBits(heat.valueBps)}</div>
+      ${heat.value == null ? "no data" : heatLabel(displayHeatClass(heat)) + " · " + fmtBits(heat.valueBps)}</div>
     ${agg(b.a_to_b, b.a.device, b.b.device)}
     ${agg(b.b_to_a, b.b.device, b.a.device)}
     <div class="panel-title">MEMBERS</div>
@@ -774,21 +779,44 @@ function applyLinksBody(raw, kind) {
 // updateScaleUI shows which scale is coloring the map and what its
 // ends mean. The relative scale's middle marks are left empty on
 // purpose: where a step falls depends on the range between the
-// quietest and the busiest Link moving right now.
+// quietest and the busiest Link moving right now. h0 is the not-moving
+// color, so the moving set colors from "quietest" (h1) to "busiest"
+// (h4).
 function updateScaleUI() {
   $("scale-toggle").textContent =
     state.scale === "relative" ? "scale · relative" : "scale · absolute";
   const spans = $("legend-labels").children;
   const labels = state.scale === "relative"
-    ? ["quietest", "", "", "", "busiest", "no data"]
+    ? ["not moving", "quietest", "·", "·", "busiest", "no data"]
     : ["<5%", "<25%", "<60%", "<90%", "90%+", "no data"];
-  labels.forEach((t, i) => { spans[i].textContent = t; });
+  labels.forEach((t, i) => {
+    spans[i].textContent = t;
+    spans[i].title = t === "·" ? "falls where the live range puts it" : "";
+  });
+}
+
+// displayHeatClass is the heat word in the scale the map is currently
+// using, so the panel's word matches the edge's color: relative ranks
+// the moving set low to hot, absolute reads the fraction of port.
+function displayHeatClass(heat) {
+  if (state.scale === "relative") {
+    const [lo, hi] = heatBounds(unitsOf(state.links.links));
+    return heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS
+      ? relativeMovingClass(heat.value, lo, hi)
+      : "h0";
+  }
+  return heat.cls;
 }
 
 function toggleScale() {
   state.scale = state.scale === "relative" ? "absolute" : "relative";
   updateScaleUI();
   refreshHeats();
+  // The open panel's heat word speaks the scale, so it follows.
+  if (state.selected) {
+    if (state.selected.kind === "link") renderLinkPanel(state.selected.key);
+    else if (state.selected.kind === "device") renderDevicePanel(state.selected.key);
+  }
 }
 
 function setStream(s) {

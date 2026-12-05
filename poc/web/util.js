@@ -137,6 +137,16 @@ export function dirMark(abBps, baBps, floor = MOVING_FLOOR_BPS) {
   return null;
 }
 
+// relativeMovingClass is the relative rank of a moving Link with the
+// quietest step raised one: moving Links color low to hot (h1 to h4),
+// so the quietest thing that moves still reads as moving, and h0 is
+// left for the Links that are not. A set with no spread keeps its mid
+// pin (see relativeClass).
+export function relativeMovingClass(value, lo, hi) {
+  const cls = relativeClass(value, lo, hi);
+  return cls === "h0" ? "h1" : cls;
+}
+
 export function linkKey(link) {
   const a = link.a, b = link.b;
   const ka = a.device + ":" + a.name;
