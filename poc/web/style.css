@@ -1,0 +1,348 @@
+/* The heat map's look: an operator's instrument panel at night.
+   Precise, calm, a little dangerous. Nothing glows except what is
+   carrying traffic. Palette, type and spacing are the look's
+   tokens; the heat classes h0..h4 are the data ramp, cold to hot. */
+
+:root {
+  --bg: #0b1220;        /* night */
+  --panel: #142238;     /* bezel */
+  --panel-edge: #1f3355;
+  --ink: #e8eef8;       /* readouts */
+  --mute: #8fa3bf;      /* labels */
+  --accent: #d4a72c;    /* selection, interactive */
+  --h0: #1e3a5f;        /* quiet  <5%  */
+  --h1: #2c6e8f;        /* low    <25% */
+  --h2: #d4a72c;        /* medium <60% */
+  --h3: #e07b39;        /* high   <90% */
+  --h4: #e04839;        /* hot    90%+ */
+  --nodata: #33415c;    /* no data yet */
+  --bad: #e04839;
+  --ok: #4ade80;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Type: one scale, four roles. Labels sit on the 12px readability
+     floor everywhere; the instrument look is letter-spacing, weight
+     and color, not sub-12px type. */
+  --fs-label: 12px;
+  --fs-data: 13px;
+  --fs-body: 14px;
+  --fs-title: 15px;
+  /* Spacing: the scale. Values under --s-1 in the rules below are
+     deliberate fine offsets, not a second scale. */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-body);
+}
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+  /* Short viewports (landscape phones) fit the map first and scroll
+     the rest, instead of letting the stage paint over the status bar. */
+  overflow-y: auto;
+}
+
+/* --- top bar --------------------------------------------------- */
+
+#topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-5);
+  padding: var(--s-2) var(--s-4);
+  background: var(--panel);
+  border-bottom: 1px solid var(--panel-edge);
+}
+
+#brand {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+#brand-mark {
+  font-family: var(--mono);
+  font-size: var(--fs-title);
+  letter-spacing: 0.18em;
+  color: var(--ink);
+}
+
+#brand-sub {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+#clock {
+  display: flex;
+  gap: var(--s-4);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--mute);
+}
+
+#clock span b, #clock b { color: var(--ink); font-weight: 500; }
+
+#stream {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.14em;
+  padding: 3px var(--s-2);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+}
+
+#stream.live { color: var(--ok); border-color: #234; }
+#stream.lost { color: var(--bad); border-color: var(--bad); }
+
+/* --- main ------------------------------------------------------ */
+
+main {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  min-height: 0;
+}
+
+/* The stage is a two-row grid: the legend strip, then the map. The
+   legend is in flow, not an overlay, so it never covers a node on any
+   viewport; the map rows all start below it. */
+#stage {
+  position: relative;
+  min-width: 0;
+  min-height: 240px;
+  border-right: 1px solid var(--panel-edge);
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+#graph { position: relative; grid-row: 2; min-height: 0; }
+
+#legend {
+  width: max-content;
+  margin: var(--s-2) var(--s-2) 0;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: var(--s-2) var(--s-3);
+  display: grid;
+  /* One grid for the swatch row and the label row, so every label
+     sits under its own swatch in both scale modes. */
+  grid-template-columns: repeat(6, minmax(26px, max-content));
+  gap: var(--s-1);
+}
+
+#scale-toggle {
+  grid-column: 1 / -1;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px dotted var(--accent);
+}
+
+.legend-row, .legend-labels { display: contents; }
+
+.swatch {
+  width: 26px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.swatch.h0 { background: var(--h0); }
+.swatch.h1 { background: var(--h1); }
+.swatch.h2 { background: var(--h2); }
+.swatch.h3 { background: var(--h3); }
+.swatch.h4 { background: var(--h4); }
+.swatch.nodata { background: var(--nodata); }
+
+.legend-labels {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--mute);
+}
+
+/* "no data" is a separate group from the heat ramp, so it gets its
+   own air and the label row does not parse as one phrase. */
+.legend-row .swatch:last-child,
+.legend-labels span:last-child { margin-left: var(--s-2); }
+
+#banner {
+  position: absolute;
+  top: 92px; /* below the legend strip */
+  left: 50%;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--bad) 18%, var(--panel));
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  padding: var(--s-2) var(--s-4);
+}
+
+/* --- details panel --------------------------------------------- */
+
+#panel {
+  background: var(--panel);
+  padding: var(--s-4);
+  overflow-y: auto;
+}
+
+.panel-title {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.14em;
+  color: var(--mute);
+  margin-bottom: var(--s-2);
+}
+
+.panel-hint {
+  color: var(--mute);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+
+#panel-body h2 {
+  font-family: var(--mono);
+  font-size: var(--fs-title);
+  font-weight: 600;
+  margin: 0 0 2px;
+  letter-spacing: 0.02em;
+}
+
+#panel-body .sub {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--mute);
+  margin-bottom: var(--s-3);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: var(--s-1) var(--s-2);
+  font-size: var(--fs-body);
+  margin-bottom: var(--s-3);
+}
+
+.kv dt { color: var(--mute); font-family: var(--mono); font-size: var(--fs-label); padding-top: 1px; }
+.kv dd { margin: 0; font-family: var(--mono); font-size: var(--fs-data); }
+
+.dir {
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: var(--s-2);
+  margin-bottom: var(--s-2);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  display: grid;
+  gap: 3px;
+}
+
+.dir .path { color: var(--mute); }
+.dir .val b { font-weight: 600; }
+.dir .val .u { float: right; }
+.bar {
+  height: 4px;
+  background: #0e1728;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.bar i { display: block; height: 100%; border-radius: 2px; }
+
+.bar i.h0 { background: var(--h0); }
+.bar i.h1 { background: var(--h1); }
+.bar i.h2 { background: var(--h2); }
+.bar i.h3 { background: var(--h3); }
+.bar i.h4 { background: var(--h4); }
+.bar i.nodata { background: var(--nodata); }
+
+.badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.1em;
+  padding: 2px var(--s-2);
+  border-radius: 4px;
+  border: 1px solid var(--panel-edge);
+  color: var(--mute);
+}
+
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.badge.good { color: var(--ok); border-color: #234; }
+
+/* history sparklines in the details panel */
+.spark-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 34px;
+}
+.spark { width: 100%; max-width: 236px; height: 34px; flex: 1; }
+.spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.25; }
+.spark-empty { color: var(--mute); font-size: var(--fs-label); }
+.spark-max {
+  color: var(--ink);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.detail-note {
+  margin-top: var(--s-3);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--panel-edge);
+  color: var(--mute);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  /* Endpoint paths in <code> do not wrap at slashes; let them break
+     anywhere so a long one cannot push the note past the panel. */
+  overflow-wrap: anywhere;
+}
+
+/* --- status bar ------------------------------------------------ */
+
+#statusbar {
+  display: flex;
+  gap: var(--s-5);
+  padding: var(--s-2) var(--s-4);
+  background: var(--panel);
+  border-top: 1px solid var(--panel-edge);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--mute);
+}
+
+#problems.bad { color: var(--bad); }
+#readonly { margin-left: auto; }
+
+/* --- narrow windows -------------------------------------------- */
+
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  #stage { border-right: none; border-bottom: 1px solid var(--panel-edge); min-height: 240px; }
+  #panel { max-height: 40vh; }
+  #clock { order: 3; width: 100%; }
+  #stream { margin-left: 0; }
+  #statusbar { flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+  #readonly { margin-left: 0; }
+}

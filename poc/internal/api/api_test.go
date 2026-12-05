@@ -380,3 +380,74 @@ func TestBadRequests(t *testing.T) {
 		}
 	}
 }
+
+const attachmentsYAML = `
+topology:
+  switches:
+    spine1:
+      ports:
+        Ethernet0: {}
+    leaf1:
+      ports:
+        Ethernet0: {}
+        Ethernet8: {}
+  hosts:
+    host1:
+      ports:
+        Ethernet0: {}
+  links:
+    - endpoints:
+        - device: spine1-linux
+          port: Ethernet0
+        - device: leaf1
+          port: Ethernet0
+    - endpoints:
+        - device: leaf1
+          port: Ethernet8
+        - device: host1
+          port: Ethernet0
+`
+
+func TestAttachments(t *testing.T) {
+	lab, err := intent.ParseSonicLab([]byte(attachmentsYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp api.AttachmentsResponse
+	getAttachments(t, lab, &resp)
+
+	if len(resp.Attachments) != 1 {
+		t.Fatalf("got %d attachments, want 1: %+v", len(resp.Attachments), resp.Attachments)
+	}
+	a := resp.Attachments[0]
+	if a.Device != "host1" {
+		t.Errorf("Device = %q, want host1", a.Device)
+	}
+	if a.Via.Device != "leaf1" || a.Via.Name != "Ethernet8" {
+		t.Errorf("Via = %s, want leaf1:Ethernet8", a.Via)
+	}
+}
+
+func TestAttachmentsNone(t *testing.T) {
+	// No Intended topology: the endpoint is still 200, with an empty
+	// list. It is not gated on a pass.
+	var resp api.AttachmentsResponse
+	getAttachments(t, nil, &resp)
+	if len(resp.Attachments) != 0 {
+		t.Errorf("got %d attachments, want 0: %+v", len(resp.Attachments), resp.Attachments)
+	}
+}
+
+// getAttachments serves GET /api/v1/attachments from a server built
+// with the given Intended (nil for none), checks 200 and decodes.
+func getAttachments(t *testing.T, lab *intent.SonicLab, v any) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	api.New(api.Config{Source: source{nil}, Intended: lab}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/attachments", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/attachments: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), v); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body.String(), err)
+	}
+}

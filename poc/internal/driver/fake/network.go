@@ -14,6 +14,7 @@
 package fake
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -54,6 +55,7 @@ type Network struct {
 	linkDown    map[model.Link]bool
 	overrides   map[model.InterfaceID]neighborOverride
 	unreachable map[model.DeviceID]bool
+	traffic     map[model.InterfaceID]trafficRate
 }
 
 // New returns an empty Network whose clock is time.Now.
@@ -64,6 +66,7 @@ func New() *Network {
 		linkDown:    make(map[model.Link]bool),
 		overrides:   make(map[model.InterfaceID]neighborOverride),
 		unreachable: make(map[model.DeviceID]bool),
+		traffic:     make(map[model.InterfaceID]trafficRate),
 	}
 }
 
@@ -209,6 +212,54 @@ func (n *Network) AddTraffic(from model.InterfaceID, octets, packets uint64) err
 	dst.counters.InOctets += octets
 	dst.counters.InPackets += packets
 	return nil
+}
+
+// trafficRate is a continuous flow out of one Interface, in bits and
+// packets per second.
+type trafficRate struct {
+	bps, pps uint64
+}
+
+// SetTraffic makes Interface from continuously send Bps bits and Pps
+// packets per second, applied by Run. It is an error if the
+// Interface is not declared.
+func (n *Network) SetTraffic(from model.InterfaceID, bps, pps uint64) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, err := n.lookup(from); err != nil {
+		return fmt.Errorf("setting traffic: %w", err)
+	}
+	n.traffic[from] = trafficRate{bps: bps, pps: pps}
+	return nil
+}
+
+// Run applies the traffic rates until ctx is done: every 100 ms it
+// adds each rate's share of octets and packets, so a counter read
+// over the rate window reports the rate. A flow whose Interface is
+// not oper up stops, as a real flow would when its path breaks, and
+// resumes when it is up again. Run is not re-entrant.
+func (n *Network) Run(ctx context.Context) {
+	const tick = 100 * time.Millisecond
+	n.mu.Lock()
+	rates := make(map[model.InterfaceID]trafficRate, len(n.traffic))
+	maps.Copy(rates, n.traffic)
+	n.mu.Unlock()
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			ms := uint64(tick.Milliseconds())
+			for from, r := range rates {
+				// one tick's share of the rate, integral
+				if err := n.AddTraffic(from, r.bps*ms/8/1000, r.pps*ms/1000); err != nil {
+					continue // down for now; the flow resumes when it is up again
+				}
+			}
+		}
+	}
 }
 
 // AddCounters adds delta to an Interface's counters, field by field.
