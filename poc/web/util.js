@@ -74,21 +74,29 @@ export function linkHeat(link) {
 export function relativeClass(value, min, max) {
   if (value == null || min == null || max == null) return null;
   if (value <= 0 || min <= 0 || max < min) return null;
-  let t;
   const span = Math.log10(max / min);
-  // A span under 2x means the moving Links are equally busy, and the
-  // log scale has nothing to rank: with span near zero, the ratio of
-  // two tiny logs is floating-point noise and the class flips on
-  // every event. Pin them at mid heat, not hot — the same call the
-  // one-moving-Link case makes.
-  if (span < 0.3) t = 0.6;
-  else t = Math.log10(value / min) / span;
+  // A near-zero span means the moving Links are equally busy, and the
+  // ratio of two tiny logs is floating-point noise that flips the
+  // class on every event. A hard pin at one span threshold only moved
+  // that flicker to the threshold (review round 1), so the rank
+  // blends continuously toward the top of the range as the span
+  // closes: an even set reads busiest, a set with spread reads its
+  // rank, and no edge exists to flip on.
+  const w = Math.min(1, Math.max(0, (SPAN_PIN - span) / SPAN_PIN));
+  const raw = span <= 0 ? 1 : Math.log10(value / min) / span;
+  const t = raw + (1 - raw) * w;
   if (t < 0.2) return "h0";
   if (t < 0.4) return "h1";
   if (t < 0.6) return "h2";
   if (t < 0.8) return "h3";
   return "h4";
 }
+
+// SPAN_PIN is the span, in decades, under which the rank blends toward
+// the top of the live range. At span 0 (an even or lone moving set)
+// the blend is complete and every mover reads busiest; at span SPAN_PIN
+// and above the blend is gone and the rank is the plain log ratio.
+const SPAN_PIN = 0.3;
 
 // A direction counts as "moving" only at or above this bit rate. Below
 // it the fabric is at its LLDP/BGP background and a relative scale
@@ -225,12 +233,17 @@ export function edgeDisplay(scale, units, diff, key) {
   const heat = linkHeat(u);
   const [lo, hi] = scale === "relative" ? heatBounds(units) : [null, null];
   const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
+  // Relative: the moving set ranks low to hot; a Link that is measured
+  // and quiet reads the not-moving color, so the map agrees with the
+  // panel and with the legend's "not moving" swatch; a Link with no
+  // utilization at all reads no-data, never quiet (review round 1).
+  // Absolute is the ramp over the utilization, null included.
   const cls =
     scale === "absolute"
       ? heat.cls
       : moving
         ? relativeMovingClass(heat.value, lo, hi)
-        : lo != null
+        : heat.value != null
           ? "h0"
           : null;
   const st = unitState(u, diff);

@@ -195,23 +195,21 @@ const ghostSpec = (diff, shown) => diff != null && diff.down === true && shown =
 const shownSpec = (t) => (t.down ? null : { hi: t.hi, lo: t.lo, speed: t.speed });
 const heatSpec = (shown) => (shown == null || shown.speed == null || shown.hi == null ? null : shown.hi / shown.speed);
 // The relative rank, restated from the promises: the moving set is
-// every direction at or above the floor with a utilization, the Link
-// is ranked by its hotter direction against the quietest mover, a set
-// with no spread keeps the mid pin, and the quietest step is raised so
-// moving never reads not-moving.
+// every direction at or above the floor with a utilization; the rank
+// blends continuously toward the top of the range as the span closes
+// (an even or lone set reads busiest), a set with spread ranks by the
+// log ratio, and the quietest step is raised so moving never reads
+// not-moving. One Link's heat is its hottest mover, so for one unit
+// the class is the top of the range, the not-moving color for a
+// measured Link, or no data.
 const relClsSpec = (shown) => {
   if (shown == null) return null;
   const uHi = shown.hi == null || shown.speed == null ? null : shown.hi / shown.speed;
   const uLo = shown.lo == null || shown.speed == null ? null : shown.lo / shown.speed;
-  const movers = [];
-  if (shown.hi != null && shown.hi >= FLOOR && uHi != null && uHi > 0) movers.push(uHi);
-  if (shown.lo != null && shown.lo >= FLOOR && uLo != null && uLo > 0) movers.push(uLo);
-  if (!movers.length || uHi == null) return null;
-  const min = Math.min(...movers);
-  const span = Math.log10(Math.max(...movers) / min);
-  const t = span < 0.3 ? 0.6 : Math.log10(uHi / min) / span;
-  const cls = t < 0.2 ? "h0" : t < 0.4 ? "h1" : t < 0.6 ? "h2" : t < 0.8 ? "h3" : "h4";
-  return cls === "h0" ? "h1" : cls;
+  const hiMoves = shown.hi != null && shown.hi >= FLOOR && uHi != null && uHi > 0;
+  const loMoves = shown.lo != null && shown.lo >= FLOOR && uLo != null && uLo > 0;
+  if (hiMoves || loMoves) return "h4";
+  return uHi != null ? "h0" : null;
 };
 const clsSpec = (scale, shown) => (scale === "absolute" ? rampSpec(heatSpec(shown)) : relClsSpec(shown));
 // The label shows the bit rate of the direction that set the heat.
@@ -236,7 +234,7 @@ const shownIsCurrent = (s) =>
 // ---- The model. ----
 
 const model = {
-  name: "the heat map's page: one Link, one pass guard, two scales, a stream",
+  name: "the heat map's page: one Link, one pass guard, two scales, a stream, and a failed pass",
   assumptions: [
     "one Link between two Devices, its two directions canonicalized to the hotter rate (hi) and the quieter (lo); which end counted what is left out, because every stated property reads the hotter direction's rate",
     "the port speed is 1e11 bps or unpolled (null), and the counters never exceed the port, so a utilization stays in 0..1; an API reporting more is outside the model",
@@ -245,6 +243,8 @@ const model = {
     "a down Link is not discovered: the world carries no counters for it, and after recovery its counters settle to idle. A Link discovered while a stale diff still names it draws red with its heat class underneath; the model tracks the ghost and the heat class, and the red rule rests on the diff's own field",
     "the three-interval (~15 s) bound of the liveness property is about the controller delivering each pass on time and the stream carrying it; the lab captures in the milestone note measure it. This model checks the page's half: an applied pass is shown in the same step, an older pass is never shown, and the stream recovers",
     "the label's show/hide decision (dropped on a narrow stage, shown on the top movers or a selection) is layout: the model checks the rate the label would show, not whether it shows",
+    "a failed pass dims the page but does not change the world: the fabric's truth is independent of the controller's read, and the banner's text belongs to the screen, not the model",
+    "the rank blend's middle steps belong to sets of several Links; one Link ranks its own hottest mover at the top of the live range, and the planted web tests pin the blend's continuity across the old pin threshold",
     "bundles are left out: one Link means the grouping is the identity, and bundleLinks keeps its planted tests",
     "strong fairness: every step that stays possible is eventually taken",
   ],
@@ -256,6 +256,7 @@ const model = {
     shown: null, diff: null, seq: -1,
     scale: "relative", stream: "waiting",
     ghost: false, cls: null, labelBps: null,
+    passError: false,
   }),
   terminal: () => false,
   actions: [
@@ -287,6 +288,7 @@ const model = {
           ghost: d.ghost,
           cls: d.cls,
           labelBps: d.labelBps,
+          passError: false,
         };
       },
       // One clause for each field the step changes.
@@ -308,6 +310,7 @@ const model = {
             after.cls === clsSpec(after.scale, after.shown) &&
             after.labelBps === labelSpec(after.shown)) ||
           "what the map shows equals the computation over the event's data",
+        (before, after) => after.passError === false || "a good pass ends the dimming: the map claims the pass it shows",
         (before, after) => (after.scale === before.scale && after.stream === before.stream) || "a poll changes neither the scale nor the stream",
       ],
     },
@@ -376,16 +379,35 @@ const model = {
         const scale = s.scale === "relative" ? "absolute" : "relative";
         const units = s.shown == null ? [] : [mkLink(s.shown)];
         const d = edgeDisplay(scale, units, diffBody(s.diff), KEY);
-        return { ...s, scale, ghost: d.ghost, cls: d.cls, labelBps: d.labelBps };
+        // A failed pass keeps its dim: the toggle redraws at the new
+        // scale, and the map still claims no data.
+        return { ...s, scale, ghost: d.ghost, cls: s.passError ? null : d.cls, labelBps: s.passError ? null : d.labelBps };
       },
       post: [
         (before, after) => after.scale === (before.scale === "relative" ? "absolute" : "relative") || "the toggle flips the scale",
         (before, after) =>
           (after.ghost === ghostSpec(after.diff, after.shown) &&
-            after.cls === clsSpec(after.scale, after.shown) &&
-            after.labelBps === labelSpec(after.shown)) ||
+            after.cls === (after.passError ? null : clsSpec(after.scale, after.shown)) &&
+            after.labelBps === (after.passError ? null : labelSpec(after.shown))) ||
           "the redraw equals the computation at the new scale",
-        (before, after) => (after.shown === before.shown && after.diff === before.diff && after.seq === before.seq) || "the toggle changes no data",
+        (before, after) => (after.shown === before.shown && after.diff === before.diff && after.seq === before.seq && after.passError === before.passError) || "the toggle changes no data",
+      ],
+    },
+    {
+      name: "passFail",
+      // The controller's pass failed: the topology event carries only
+      // an error, and no rates event follows while the failure stands.
+      // The page keeps the last data but stops claiming it is current:
+      // the banner says what failed and the edges dim to no data.
+      pre: () => true,
+      apply: (s) => ({ ...s, passError: true, cls: null, labelBps: null }),
+      post: [
+        (before, after) => after.passError === true || "a failed pass sets the dimmed state",
+        (before, after) => (after.cls === null && after.labelBps === null) || "a failed pass dims the map to no data",
+        (before, after) =>
+          (after.shown === before.shown && after.diff === before.diff && after.seq === before.seq &&
+            after.scale === before.scale && after.stream === before.stream && after.ghost === before.ghost) ||
+          "a failed pass changes no data, only what the map claims of it",
       ],
     },
     {
@@ -431,11 +453,16 @@ const model = {
       s.shown == null || [s.shown.hi, s.shown.lo].every((d) => d == null || s.shown.speed == null || (d >= 0 && d / s.shown.speed <= 1)) ||
       "utilization stays within 0..1" },
     { name: "display-absolute", holds: (s) =>
-      s.scale !== "absolute" || (s.cls === rampSpec(heatSpec(s.shown)) && s.labelBps === labelSpec(s.shown)) ||
+      s.scale !== "absolute" || s.passError ||
+      (s.cls === rampSpec(heatSpec(s.shown)) && s.labelBps === labelSpec(s.shown)) ||
       "the absolute scale shows the ramp over the hotter direction's utilization" },
     { name: "display-relative", holds: (s) =>
-      s.scale !== "relative" || (s.cls === relClsSpec(s.shown) && s.labelBps === labelSpec(s.shown)) ||
+      s.scale !== "relative" || s.passError ||
+      (s.cls === relClsSpec(s.shown) && s.labelBps === labelSpec(s.shown)) ||
       "the relative scale ranks the moving set and shows the hotter direction's rate" },
+    { name: "pass-error-dims", holds: (s) =>
+      !s.passError || (s.cls === null && s.labelBps === null) ||
+      "a failed pass dims the map to no data: the last pass is not current" },
     { name: "ghost-honest", holds: (s) =>
       s.ghost === ghostSpec(s.diff, s.shown) && (!s.ghost || (s.cls === null && s.labelBps === null)) ||
       "a ghost is exactly a diff-named Link that is not discovered, and it carries no numbers" },

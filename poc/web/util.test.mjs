@@ -268,26 +268,40 @@ check("relativeMovingClass: the moving set colors low to hot, h0 stays not-movin
   assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-4), "h1", "the quietest moving Link is low, not the not-moving color");
   assert.equal(relativeMovingClass(1e-4, 1e-6, 1e-4), "h4");
   assert.equal(relativeMovingClass(1e-5, 1e-6, 1e-4), "h2");
-  assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-6), "h3", "a lone moving Link keeps the mid pin");
+  assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-6), "h4", "a lone moving Link reads busiest");
 });
 
-check("relative: one moving Link reads high, not hot", () => {
-  // t is pinned at 0.6, just over the h2/h3 boundary: the only Link
-  // moving stands out (orange) without claiming 90%+ of port speed.
-  assert.equal(relativeClass(1e-4, 1e-4, 1e-4), "h3");
+check("relative: one moving Link reads busiest, not a port-speed claim", () => {
+  // An even or lone set has no span to rank on: the blend completes
+  // and the mover reads the top of the LIVE range — busiest of what
+  // moves now. The label and the panel always show absolute numbers,
+  // so nothing claims 90%+ of port speed.
+  assert.equal(relativeClass(1e-4, 1e-4, 1e-4), "h4");
 });
 
-check("relative: equally busy Links (span under 2x) all read high, not hot", () => {
+check("relative: equally busy Links (span under 2x) all read busiest", () => {
   // The lab runs two equal uplinks: the log span is near zero, and
-  // without the pin the class is floating-point noise that flips on
-  // every event. Span under 2x pins every moving Link at the same
-  // mid heat; a real 2x difference still ranks.
+  // raw ranks would be floating-point noise that flips on every
+  // event. The blend completes as the span closes, so an even set
+  // reads one class — the top of the live range — and a real spread
+  // still ranks.
   const min = 9.6e-5, mid = 1.0e-4, max = 1.005e-4; // ~1% spread
-  assert.equal(relativeClass(min, min, max), "h3");
-  assert.equal(relativeClass(mid, min, max), "h3");
-  assert.equal(relativeClass(max, min, max), "h3");
+  assert.equal(relativeClass(min, min, max), "h4");
+  assert.equal(relativeClass(mid, min, max), "h4");
+  assert.equal(relativeClass(max, min, max), "h4");
   assert.equal(relativeClass(2e-4, 1e-4, 2e-4), "h4"); // 2x ranks
   assert.equal(relativeClass(1e-4, 1e-4, 2e-4), "h0");
+});
+
+check("relative: the blend has no threshold to flip on", () => {
+  // The same quiet mover on both sides of the old span-0.3 hard pin:
+  // continuous across the boundary where the pin used to flicker.
+  const a = relativeClass(1e-5, 1e-5, 1.99e-5);
+  const b = relativeClass(1e-5, 1e-5, 2.0e-5);
+  assert.equal(a, b, "the quieter mover reads the same class either side of the boundary");
+  assert.equal(a, "h0");
+  // And the blend completes at an even set: every mover reads busiest.
+  assert.equal(relativeClass(1e-6, 1e-6, 1.05e-6), "h4");
 });
 
 check("relative: nulls and zeros give no class", () => {
@@ -497,16 +511,19 @@ check("edgeDisplay: absolute with no sent data is no data, never quiet", () => {
   assert.equal(d.labelBps, null);
 });
 
-check("edgeDisplay: relative pins a lone moving Link at mid heat", () => {
+check("edgeDisplay: relative reads a lone moving Link busiest", () => {
   const d = edgeDisplay("relative", [lnk(9e5, 9e-6, null, null)], { discrepancies: [] }, pageKey);
-  assert.equal(d.cls, "h3");
+  assert.equal(d.cls, "h4");
   assert.equal(d.labelBps, 9e5);
 });
 
-check("edgeDisplay: relative under the moving floor reads no data when nothing moves", () => {
+check("edgeDisplay: measured and quiet reads the not-moving color; no counters read no data", () => {
   const d = edgeDisplay("relative", [lnk(500, 5e-9, null, null)], { discrepancies: [] }, pageKey);
-  assert.equal(d.cls, null);
+  assert.equal(d.cls, "h0", "a measured Link under the moving floor is quiet, not no-data");
   assert.equal(d.labelBps, 500);
+  const n = edgeDisplay("relative", [lnk(null, null, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(n.cls, null);
+  assert.equal(n.labelBps, null);
 });
 
 check("edgeDisplay: a ghost carries no rate and the red word", () => {
