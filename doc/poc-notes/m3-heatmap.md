@@ -234,6 +234,10 @@ the detail panel carry the numbers. The decision is pure and planted
 (`dirMark`); the geometry is the position vector between the edge's
 two endpoint nodes. Exact per-direction numbers were always in the
 detail panel; the map now says which way, the panel says how much.
+The 2× edge between the arrow and the word "both" is deliberate: it
+only swaps a word on the label, never a color, so a jittering pair
+crossing it cannot flash (review round 1, F4 kept this edge with
+reason; the color path has no threshold at all).
 
 ### No-lab and empty states
 
@@ -259,6 +263,11 @@ detail panel; the map now says which way, the panel says how much.
 * The one external dependency is a pinned CDN file. If it did not
   load, the page says so (and the tag carries an SRI hash) instead of
   showing a blank map.
+* **Known limit, recorded not fixed** (review round 1, F15): below
+  about 353 px the page renders zoomed out — the graph layout has a
+  353 px floor. The scope is a desktop tool readable at 1280, so this
+  is recorded so nobody calls the map mobile-ready; a smaller floor
+  would mean re-laying out the spine/leaf rows for phone widths.
 
 ## Measured timings and rates
 

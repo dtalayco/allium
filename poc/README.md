@@ -360,8 +360,8 @@ make fake-up            # map at http://localhost:8080, nothing else needed
 Make it move (lab up, controller up):
 
 ```sh
-lab/traffic.sh host1 host3        # ping stream, ~1 Mb/s, Ctrl-C stops
-lab/flap.sh leaf2-linux:Ethernet4 # flap one Link through webmesh
+lab/traffic.sh host1 host3        # ping stream; reports the Links it crossed (ECMP chooses)
+lab/flap.sh leaf2-linux:Ethernet4 # flap one Link through webmesh; an interrupt restores it
 lab/demo.sh                       # traffic and a flap together, with before/during/after
 ```
 
