@@ -16,13 +16,14 @@ M3 works end to end:
   Link or a Device shows its details, both directions' rates, and the
   history the API already serves.
 * Two lab scripts make it move: `traffic.sh` (a fast ping stream
-  between two hosts; the fabric is ECMP, so it also reads `/links`
-  after start and reports which Links the stream actually crossed,
-  warning when an optional named Link key is not among them — the
-  command says what it loaded, not what was asked) and `flap.sh` (a
-  Link down/up through webmesh; an interrupt during a down-hold
-  brings the Link back up). `demo.sh` runs them together and prints
-  the API's before/during/after.
+  between two hosts; the fabric is ECMP, so it snapshots `/links`
+  before start and reports which Links' rates **rose** after — other
+  traffic is not credited to the stream — warning when an optional
+  named Link key is not among them; the key matches `flap.sh`'s
+  listing in either order, case, or with its `-linux` suffix) and
+  `flap.sh` (a Link down/up through webmesh; an interrupt during a
+  down-hold brings the Link back up). `demo.sh` runs them together
+  and prints the API's before/during/after.
 
 On the lab, with pings from host1 to host3 (1400-byte, ~83/s) and the
 quiet leaf2→spine2 uplink flapping:
@@ -46,7 +47,7 @@ These are the main lessons:
    Link sits near 0.001% of port speed, so the absolute ramp alone
    shows no motion. The map's default relative (log) scale is a
    *display* scale; the panel and the edge labels always show the
-   absolute number, and a 1 kb/s "moving" floor keeps the background
+   absolute number, and a "moving" floor keeps the background
    from being ranked as heat.
 3. **An element's data is a snapshot until you rebind it.** The one
    real bug this milestone hit: the map painted each edge from the
@@ -55,7 +56,8 @@ These are the main lessons:
    element data must rebind it to the latest state on each update.
 4. **A downed Link is not in `/links`.** `/links` is Discovered state;
    a Link that is down is no longer discovered, so the diff reports it
-   and the map draws it as a red dashed *ghost* from the diff's
+   and the map draws it as a magenta dashed *ghost* (off the heat
+   ramp) from the diff's
    intended ends. The map therefore merges Discovered and Intended to
    keep the whole intended picture on the board.
 5. **Hosts are Intent, not discovery.** Hosts run no LLDP, so they are
@@ -132,7 +134,7 @@ icons) is decoration and holds no number.
 ### Downed Links and ghosts
 
 * A Link the diff says is `down`, `missing`, or `miswired` is **not**
-  in `/links` (it is not discovered). The map draws it as a red dashed
+  in `/links` (it is not discovered). The map draws it as a magenta dashed
   ghost from the discrepancy's `intended` ends, labeled with the kind.
   Clicking a ghost shows what the diff says, and says it is drawn from
   `/diff`, because a Link that is not discovered is not in `/links`.
@@ -150,11 +152,16 @@ icons) is decoration and holds no number.
   now), with an on-page toggle to absolute (fraction of port speed).
   At ping traffic the absolute ramp would show no motion, so relative
   is the useful default.
-* A direction counts as "moving" only at or above **1 kb/s**. Below
+* A direction counts as "moving" only at or above **5 kb/s**. Below
   that the fabric is at its LLDP/BGP background, and a relative scale
   would rank noise: with nothing above the floor the scale has no
   bounds and every Link reads quiet, which is the honest picture. The
-  threshold matches the "moving" line `demo.sh` reports.
+  threshold matches the "moving" line `demo.sh` reports. It started
+  at 1 kb/s; review round 2 measured the lab's idle background peaking
+  at 958 b/s across all 12 uplink ends — one more BGP neighbor would
+  have put idle Links over 1 kb/s, and a lone Link just over the floor
+  is the whole moving set, reading busiest on an otherwise still
+  fabric. 5 kb/s leaves headroom; the legend says the threshold.
 * When the moving Links are equally busy — one mover, or a set whose
   log span is near zero — the rank blends toward the top of the live
   range and the mover reads **busiest**: busiest of what moves now,
@@ -200,9 +207,14 @@ icons) is decoration and holds no number.
   gated on a poll pass. The map draws a host as a small box under its
   leaf, with a thin neutral edge and **no numbers** — a host has no
   counters and runs no LLDP, so there is nothing to measure on it.
+  The switch port it plugs into is a polled Interface, and the map
+  does not yet color host wires from that end's rate (#53; review
+  round 2 found the copy claimed the wire itself was unmeasured —
+  fixed to say the host is, the switch end is not yet drawn).
 * A host's detail panel says exactly that ("host · not managed",
   "wired to leafN:Ethernet8") instead of fetching a `/devices/{host}`
-  that does not exist.
+  that does not exist. Clicking the host's wire opens this same
+  panel (round 2, F2 — the wire's key is Intent, not a Link).
 
 ### Cytoscape 3.33.1
 
@@ -375,7 +387,7 @@ recorded here rather than in the model's table:
 * The color scale defaults to **relative** (log, across the Links
   moving right now), with an on-page toggle to absolute. This is a
   display decision forced by lab scale, not a measurement.
-* A direction is "moving" at or above **1 kb/s**; below that it is
+* A direction is "moving" at or above **5 kb/s**; below that it is
   background and is not ranked.
 
 ## Proposals informed
