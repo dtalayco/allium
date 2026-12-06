@@ -384,9 +384,20 @@ main {
   .panel-hint { display: none; }
 }
 
-/* The segmented control's touch targets on small screens: the
-   guidelines ask 44 px, and a 20 px-tall segment is a weak target
-   (100x shots, review-r2). */
-@media (max-width: 900px) {
+/* The segmented control's touch targets: the guidelines ask 44 px,
+   and a 20 px-tall segment is a weak target (100x shots). Phones get
+   it by width; high-DPR screens (a tablet in landscape) by density,
+   so a desktop stays compact. */
+@media (max-width: 900px), (min-resolution: 2dppx) {
   #scale-toggle button { min-height: 44px; display: inline-flex; align-items: center; }
+}
+
+/* Below 360 px the legend's max-content width forced the whole page
+   wider than the screen and the phone zoomed the page out (final
+   matrix, F15's floor). The swatches and the toggle carry the scale;
+   the words hide. The graph's own layout still has its 353 px floor
+   — recorded — but the page no longer shrinks. */
+@media (max-width: 360px) {
+  #legend { width: auto; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .legend-labels { display: none; }
 }

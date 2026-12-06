@@ -275,11 +275,17 @@ reason; the color path has no threshold at all).
 * The one external dependency is a pinned CDN file. If it did not
   load, the page says so (and the tag carries an SRI hash) instead of
   showing a blank map.
-* **Known limit, recorded not fixed** (review round 1, F15): below
-  about 353 px the page renders zoomed out — the graph layout has a
-  353 px floor. The scope is a desktop tool readable at 1280, so this
-  is recorded so nobody calls the map mobile-ready; a smaller floor
-  would mean re-laying out the spine/leaf rows for phone widths.
+* **Known limit, narrowed at the finish** (review round 1, F15; final
+  matrix): below about 353 px the graph layout renders zoomed out —
+  the spine/leaf rows have a layout floor. The page-level shrink is
+  fixed (the legend's max-content width used to force the whole page
+  wider than a 280 px screen; under 360 px the legend hides its
+  labels and the page no longer zooms out — the final matrix is
+  0 broken at 280 and 320). What stays: the drawing inside the graph
+  is small at phone widths. The scope is a desktop tool readable at
+  1280, so this is recorded so nobody calls the map mobile-ready; a
+  real phone layout would mean re-laying out the rows for phone
+  widths.
 
 ## Measured timings and rates
 
