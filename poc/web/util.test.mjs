@@ -341,6 +341,10 @@ check("fmtBits keeps the small-but-real and the large", () => {
   assert.equal(fmtBits(1200000), "1.20 Mb/s");
   assert.equal(fmtBits(999), "999 b/s");
   assert.equal(fmtBits(12.5e9), "12.5 Gb/s");
+  // A mutation campaign planted the decimal threshold at 11 instead of
+  // 10 and every value above was pinned on one side of both: a value
+  // in [10, 11) is the only one that tells the two thresholds apart.
+  assert.equal(fmtBits(10.4e6), "10.4 Mb/s");
   assert.equal(fmtBits(null), "—");
 });
 
