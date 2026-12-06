@@ -93,10 +93,12 @@ try {
   eq(relativeClass(1, 0, 5), null, "relativeClass refuses min <= 0");
   eq(relativeClass(-1, 1, 5), null, "relativeClass refuses value <= 0");
   eq(relativeClass(1, 5, 2), null, "relativeClass refuses max < min");
-  // The direction word on the label: both ways, and the idle null.
+  // The direction word on the label: both ways, the both-movers case
+  // that returns past the 2x rule, and the idle null.
   eq(dirMark(2000, 1000), "both", "dirMark symmetric movers");
-  eq(dirMark(2000, 500), "ab", "dirMark ab hotter");
-  eq(dirMark(500, 2000), "ba", "dirMark ba hotter");
+  eq(dirMark(3000, 1000), "ab", "dirMark both movers past 2x, ab hotter");
+  eq(dirMark(1000, 3000), "ba", "dirMark both movers past 2x, ba hotter");
+  eq(dirMark(2000, 500), "ab", "dirMark one mover");
   eq(dirMark(0, 0), null, "dirMark idle");
   // applyBody's topology fallback: the seq can ride on the inner body.
   const tb = applyBody(-1, { links: { links: [], seq: 3 } }, null);
@@ -109,9 +111,14 @@ try {
   // Device nodes: the unreachable state and its reason.
   eq(deviceProblem({ reachable: false, error: "no route" }), { state: "unreachable", detail: "no route" }, "deviceProblem unreachable");
   eq(deviceProblem({ reachable: true }), { state: "ok", detail: "" }, "deviceProblem ok");
-  // The panel's formatters, to the digit: the small-multiplier branch.
+  // The panel's formatters, to the digit: every branch of the
+  // multiplier ladder, including the ten-to-hundred one.
+  eq(fmtBits(958), "958 b/s", "fmtBits below the kilobit");
   eq(fmtBits(9584), "9.58 kb/s", "fmtBits small multiplier");
+  eq(fmtBits(95840), "95.8 kb/s", "fmtBits ten-to-hundred multiplier");
+  eq(fmtBits(958400), "958 kb/s", "fmtBits hundred-plus multiplier");
   eq(fmtBits(9584000), "9.58 Mb/s", "fmtBits Mb");
+  eq(fmtBits(2.5e9), "2.50 Gb/s", "fmtBits Gb");
   // The clock: milliseconds are exactly three digits, and bad input
   // never throws and never shows a number.
   const clock = fmtTime("2026-12-06T10:00:03.214Z");
