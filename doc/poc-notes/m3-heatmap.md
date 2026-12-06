@@ -289,6 +289,24 @@ seconds**. Rerun all of it with `100x verify run`; one row is
   now carries whole-result literal tests for them (properties.md: keep
   a few whole-result tests; a defect there is invisible to every guard,
   post and invariant).
+* **The mutation campaign.** `100x verify mutate --all` over
+  `poc/web/util.js`, 30 single-edit defects per row (seed 1), run
+  three times as the loop closed. The first run caught 16 of 30 across
+  the union of kinds; the 14 true survivors all sat where the one-Link
+  model never visits — the heat words, the relative rank's middle
+  thresholds, `dirMark`'s both-movers branch, `deviceProblem`, the
+  formatter digits, `fabricLayout`'s order/fan-out/orphan, `bundleLinks`
+  ' null-sent member, `linkState`'s "unexpected" and `applyBody`'s
+  inner-seq fallback — and the checker head now asserts a literal for
+  each. The second run left two alive, both assertion gaps of my own
+  (a `dirMark` literal that returned past the mutated line, a `fmtBits`
+  literal that missed the `toFixed(1)` branch); plugged. **Final: the
+  postcondition and invariant rows catch 30 of 30; the state,
+  transition, precondition and liveness rows catch 26 of 30 — the four
+  they leave (the null check, `linkHeat`'s condition, `heatBounds`'
+  skip, the scale branch) are display-math defects, caught by exactly
+  the rows whose promises they violate. Union: 30 of 30.** Each row's
+  first caught defect is its failing run, in `verify/red/`.
 * **What is not covered.** The Go side of the boundary — the API
   bodies, the polling cadence, the fake driver — is waived with reasons
   in the ledger and covered by `make test` and the captures above.
