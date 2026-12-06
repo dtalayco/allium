@@ -28,3 +28,21 @@ ts	id	event	commit	hash	note	result
 2026-12-06T18:45:31Z	heat-postcondition	mutate	dcc4702	f4d8486fc63d113d	killed 15, survived 15, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-postcondition.txt	killed 15 of 30
 2026-12-06T18:47:45Z	heat-invariant	mutate	dcc4702	f4d8486fc63d113d	killed 14, survived 16, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-invariant.txt	killed 14 of 30
 2026-12-06T18:49:58Z	heat-liveness	mutate	dcc4702	f4d8486fc63d113d	killed 6, survived 24, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-liveness.txt	killed 6 of 30
+2026-12-06T18:56:08Z	heat-state	mutate	fce942f	f4d8486fc63d113d	killed 24, survived 6, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-state.txt	killed 24 of 30
+2026-12-06T18:57:01Z	heat-transition	mutate	fce942f	f4d8486fc63d113d	killed 24, survived 6, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-transition.txt	killed 24 of 30
+2026-12-06T18:57:55Z	heat-precondition	mutate	fce942f	f4d8486fc63d113d	killed 24, survived 6, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-precondition.txt	killed 24 of 30
+2026-12-06T18:58:49Z	heat-postcondition	mutate	fce942f	f4d8486fc63d113d	killed 28, survived 2, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-postcondition.txt	killed 28 of 30
+2026-12-06T18:59:43Z	heat-invariant	mutate	fce942f	f4d8486fc63d113d	killed 28, survived 2, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-invariant.txt	killed 28 of 30
+2026-12-06T19:00:36Z	heat-liveness	mutate	fce942f	f4d8486fc63d113d	killed 24, survived 6, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-liveness.txt	killed 24 of 30
+2026-12-06T19:02:39Z	heat-state	mutate	17a6134	f4d8486fc63d113d	killed 26, survived 4, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-state.txt	killed 26 of 30
+2026-12-06T19:03:16Z	heat-transition	mutate	17a6134	f4d8486fc63d113d	killed 26, survived 4, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-transition.txt	killed 26 of 30
+2026-12-06T19:03:52Z	heat-precondition	mutate	17a6134	f4d8486fc63d113d	killed 26, survived 4, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-precondition.txt	killed 26 of 30
+2026-12-06T19:04:29Z	heat-postcondition	mutate	17a6134	f4d8486fc63d113d	killed 30, survived 0, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-postcondition.txt	killed 30 of 30
+2026-12-06T19:05:05Z	heat-invariant	mutate	17a6134	f4d8486fc63d113d	killed 30, survived 0, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-invariant.txt	killed 30 of 30
+2026-12-06T19:05:42Z	heat-liveness	mutate	17a6134	f4d8486fc63d113d	killed 26, survived 4, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-liveness.txt	killed 26 of 30
+2026-12-06T19:06:03Z	heat-state	run	17a6134	f4d8486fc63d113d	exit 0, 17 s	holds
+2026-12-06T19:06:20Z	heat-transition	run	17a6134	f4d8486fc63d113d	exit 0, 17 s	holds
+2026-12-06T19:06:37Z	heat-precondition	run	17a6134	f4d8486fc63d113d	exit 0, 16.9 s	holds
+2026-12-06T19:06:54Z	heat-postcondition	run	17a6134	f4d8486fc63d113d	exit 0, 17.1 s	holds
+2026-12-06T19:07:11Z	heat-invariant	run	17a6134	f4d8486fc63d113d	exit 0, 17.1 s	holds
+2026-12-06T19:07:28Z	heat-liveness	run	17a6134	f4d8486fc63d113d	exit 0, 16.8 s	holds

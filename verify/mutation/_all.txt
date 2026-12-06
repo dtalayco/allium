@@ -4,213 +4,96 @@ mutate --all
 
 From the weakest check to the strongest.
 score  killed  survived  planted  properties
-16.7%       5        25       30  heat-transition
-16.7%       5        25       30  heat-precondition
-  20%       6        24       30  heat-state
-  20%       6        24       30  heat-liveness
-46.7%      14        16       30  heat-invariant
-  50%      15        15       30  heat-postcondition
+86.7%      26         4       30  heat-state
+86.7%      26         4       30  heat-transition
+86.7%      26         4       30  heat-precondition
+86.7%      26         4       30  heat-liveness
+ 100%      30         0       30  heat-postcondition
+ 100%      30         0       30  heat-invariant
 
 run 1 of 6. 1 property: heat-state
 $ node verify/kind-filter.mjs state
 mutate heat-state
 files poc/web/util.js
 planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    6. The check failed on a planted defect.
-survived  24. The check passed with the defect in place.
+killed    26. The check failed on a planted defect.
+survived  4. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     6 of 30 caught of the defects that ran, 20%.
+score     26 of 30 caught of the defects that ran, 86.7%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:12  word: "h0" becomes "h2"
-  poc/web/util.js:14  word: "medium" becomes "h3"
-  poc/web/util.js:15  word: "high" becomes "low"
-  poc/web/util.js:16  word: "h4" becomes "h0"
-  poc/web/util.js:16  word: "h4" becomes "h2"
   poc/web/util.js:23  compare: == becomes !=
   poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:76  logic: || becomes &&
-  poc/web/util.js:84  condition: span < 0.3 becomes true
-  poc/web/util.js:87  condition: t < 0.4 becomes false
-  poc/web/util.js:88  word: "h2" becomes "quiet"
   poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:133  word: "ab" becomes "quiet"
-  poc/web/util.js:192  word: "object" becomes "h1"
-  poc/web/util.js:194  compare: != becomes ==
   poc/web/util.js:229  word: "absolute" becomes "h0"
-  poc/web/util.js:286  logic: || becomes &&
-  poc/web/util.js:337  word: "unexpected" becomes "medium"
-  poc/web/util.js:378  word: "unreachable" becomes "quiet"
-  poc/web/util.js:397  number: 1 becomes 0
-  poc/web/util.js:420  number: 3 becomes 4
-  poc/web/util.js:436  boolean: true becomes false
-  poc/web/util.js:459  logic: || becomes &&
-  poc/web/util.js:467  number: 0.5 becomes 1.5
 
 run 2 of 6. 1 property: heat-transition
 $ node verify/kind-filter.mjs transition
 mutate heat-transition
 files poc/web/util.js
 planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    5. The check failed on a planted defect.
-survived  25. The check passed with the defect in place.
+killed    26. The check failed on a planted defect.
+survived  4. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     5 of 30 caught of the defects that ran, 16.7%.
+score     26 of 30 caught of the defects that ran, 86.7%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:12  word: "h0" becomes "h2"
-  poc/web/util.js:14  word: "h2" becomes "medium"
-  poc/web/util.js:14  word: "medium" becomes "h3"
-  poc/web/util.js:15  word: "high" becomes "low"
-  poc/web/util.js:16  word: "h4" becomes "h0"
-  poc/web/util.js:16  word: "h4" becomes "h2"
   poc/web/util.js:23  compare: == becomes !=
   poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:76  logic: || becomes &&
-  poc/web/util.js:84  condition: span < 0.3 becomes true
-  poc/web/util.js:87  condition: t < 0.4 becomes false
-  poc/web/util.js:88  word: "h2" becomes "quiet"
   poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:133  word: "ab" becomes "quiet"
-  poc/web/util.js:192  word: "object" becomes "h1"
-  poc/web/util.js:194  compare: != becomes ==
   poc/web/util.js:229  word: "absolute" becomes "h0"
-  poc/web/util.js:286  logic: || becomes &&
-  poc/web/util.js:337  word: "unexpected" becomes "medium"
-  poc/web/util.js:378  word: "unreachable" becomes "quiet"
-  poc/web/util.js:397  number: 1 becomes 0
-  poc/web/util.js:420  number: 3 becomes 4
-  poc/web/util.js:436  boolean: true becomes false
-  poc/web/util.js:459  logic: || becomes &&
-  poc/web/util.js:467  number: 0.5 becomes 1.5
 
 run 3 of 6. 1 property: heat-precondition
 $ node verify/kind-filter.mjs precondition
 mutate heat-precondition
 files poc/web/util.js
 planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    5. The check failed on a planted defect.
-survived  25. The check passed with the defect in place.
+killed    26. The check failed on a planted defect.
+survived  4. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     5 of 30 caught of the defects that ran, 16.7%.
+score     26 of 30 caught of the defects that ran, 86.7%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:12  word: "h0" becomes "h2"
-  poc/web/util.js:14  word: "h2" becomes "medium"
-  poc/web/util.js:14  word: "medium" becomes "h3"
-  poc/web/util.js:15  word: "high" becomes "low"
-  poc/web/util.js:16  word: "h4" becomes "h0"
-  poc/web/util.js:16  word: "h4" becomes "h2"
   poc/web/util.js:23  compare: == becomes !=
   poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:76  logic: || becomes &&
-  poc/web/util.js:84  condition: span < 0.3 becomes true
-  poc/web/util.js:87  condition: t < 0.4 becomes false
-  poc/web/util.js:88  word: "h2" becomes "quiet"
   poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:133  word: "ab" becomes "quiet"
-  poc/web/util.js:192  word: "object" becomes "h1"
-  poc/web/util.js:194  compare: != becomes ==
   poc/web/util.js:229  word: "absolute" becomes "h0"
-  poc/web/util.js:286  logic: || becomes &&
-  poc/web/util.js:337  word: "unexpected" becomes "medium"
-  poc/web/util.js:378  word: "unreachable" becomes "quiet"
-  poc/web/util.js:397  number: 1 becomes 0
-  poc/web/util.js:420  number: 3 becomes 4
-  poc/web/util.js:436  boolean: true becomes false
-  poc/web/util.js:459  logic: || becomes &&
-  poc/web/util.js:467  number: 0.5 becomes 1.5
 
 run 4 of 6. 1 property: heat-postcondition
 $ node verify/kind-filter.mjs postcondition
 mutate heat-postcondition
 files poc/web/util.js
 planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    15. The check failed on a planted defect.
-survived  15. The check passed with the defect in place.
+killed    30. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     15 of 30 caught of the defects that ran, 50%.
-
-survivors. Each is a defect the check did not notice.
-  poc/web/util.js:14  word: "medium" becomes "h3"
-  poc/web/util.js:15  word: "high" becomes "low"
-  poc/web/util.js:76  logic: || becomes &&
-  poc/web/util.js:87  condition: t < 0.4 becomes false
-  poc/web/util.js:88  word: "h2" becomes "quiet"
-  poc/web/util.js:133  word: "ab" becomes "quiet"
-  poc/web/util.js:194  compare: != becomes ==
-  poc/web/util.js:286  logic: || becomes &&
-  poc/web/util.js:337  word: "unexpected" becomes "medium"
-  poc/web/util.js:378  word: "unreachable" becomes "quiet"
-  poc/web/util.js:397  number: 1 becomes 0
-  poc/web/util.js:420  number: 3 becomes 4
-  poc/web/util.js:436  boolean: true becomes false
-  poc/web/util.js:459  logic: || becomes &&
-  poc/web/util.js:467  number: 0.5 becomes 1.5
+score     30 of 30 caught of the defects that ran, 100%.
 
 run 5 of 6. 1 property: heat-invariant
 $ node verify/kind-filter.mjs invariant
 mutate heat-invariant
 files poc/web/util.js
 planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    14. The check failed on a planted defect.
-survived  16. The check passed with the defect in place.
+killed    30. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     14 of 30 caught of the defects that ran, 46.7%.
-
-survivors. Each is a defect the check did not notice.
-  poc/web/util.js:14  word: "medium" becomes "h3"
-  poc/web/util.js:15  word: "high" becomes "low"
-  poc/web/util.js:76  logic: || becomes &&
-  poc/web/util.js:87  condition: t < 0.4 becomes false
-  poc/web/util.js:88  word: "h2" becomes "quiet"
-  poc/web/util.js:133  word: "ab" becomes "quiet"
-  poc/web/util.js:192  word: "object" becomes "h1"
-  poc/web/util.js:194  compare: != becomes ==
-  poc/web/util.js:286  logic: || becomes &&
-  poc/web/util.js:337  word: "unexpected" becomes "medium"
-  poc/web/util.js:378  word: "unreachable" becomes "quiet"
-  poc/web/util.js:397  number: 1 becomes 0
-  poc/web/util.js:420  number: 3 becomes 4
-  poc/web/util.js:436  boolean: true becomes false
-  poc/web/util.js:459  logic: || becomes &&
-  poc/web/util.js:467  number: 0.5 becomes 1.5
+score     30 of 30 caught of the defects that ran, 100%.
 
 run 6 of 6. 1 property: heat-liveness
 $ node verify/kind-filter.mjs liveness
 mutate heat-liveness
 files poc/web/util.js
 planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    6. The check failed on a planted defect.
-survived  24. The check passed with the defect in place.
+killed    26. The check failed on a planted defect.
+survived  4. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     6 of 30 caught of the defects that ran, 20%.
+score     26 of 30 caught of the defects that ran, 86.7%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:12  word: "h0" becomes "h2"
-  poc/web/util.js:14  word: "h2" becomes "medium"
-  poc/web/util.js:14  word: "medium" becomes "h3"
-  poc/web/util.js:15  word: "high" becomes "low"
-  poc/web/util.js:16  word: "h4" becomes "h0"
-  poc/web/util.js:16  word: "h4" becomes "h2"
   poc/web/util.js:23  compare: == becomes !=
   poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:76  logic: || becomes &&
-  poc/web/util.js:84  condition: span < 0.3 becomes true
-  poc/web/util.js:87  condition: t < 0.4 becomes false
-  poc/web/util.js:88  word: "h2" becomes "quiet"
   poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:133  word: "ab" becomes "quiet"
-  poc/web/util.js:194  compare: != becomes ==
   poc/web/util.js:229  word: "absolute" becomes "h0"
-  poc/web/util.js:286  logic: || becomes &&
-  poc/web/util.js:337  word: "unexpected" becomes "medium"
-  poc/web/util.js:378  word: "unreachable" becomes "quiet"
-  poc/web/util.js:397  number: 1 becomes 0
-  poc/web/util.js:420  number: 3 becomes 4
-  poc/web/util.js:436  boolean: true becomes false
-  poc/web/util.js:459  logic: || becomes &&
-  poc/web/util.js:467  number: 0.5 becomes 1.5
 
 next. Read the survivors, the weakest check first. For each one that is a gap in the check, add a case that fails with that defect in, then run this again. --min <percent> makes a score under it exit 1.
 

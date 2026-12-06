@@ -1,8 +1,8 @@
 # made by 100x verify mutate
 # command: node verify/kind-filter.mjs precondition
-# defect: poc/web/util.js:241 word: "miswired" becomes "h2"
+# defect: poc/web/util.js:12 word: "h0" becomes "h2"
 # exit: 1
-# digest: c3b17ea0284fc5b9
-FAIL  heat-precondition. a planted defect made the check fail at poc/web/util.js:241: word: "miswired" becomes "h2" (exit 1)
+# digest: df79d25cfdc4dddd
+FAIL  heat-precondition. a planted defect made the check fail at poc/web/util.js:12: word: "h0" becomes "h2" (exit 1)
 kind-filter: the checker produced no report:
-check.mjs: a whole-result test failed: edgeDisplay of a miswired Link: got [false,false], want [false,true]
+check.mjs: a whole-result test failed: heatLabel h0: got "no data", want "quiet"
