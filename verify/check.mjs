@@ -27,7 +27,9 @@
 // them.
 
 import {
-  linkKey, bundleKey, applyBody, edgeDisplay, linkState, sparkSeries, sparkPath, fmtBits, fmtPct,
+  linkKey, bundleKey, bundleLinks, applyBody, edgeDisplay, linkState, sparkSeries, sparkPath,
+  fmtBits, fmtPct, heatLabel, relativeClass, dirMark, deviceProblem, fmtTime,
+  fabricLayout,
 } from "../poc/web/util.js";
 
 // ---- Whole-result tests. ------------------------------------------
@@ -73,6 +75,69 @@ try {
     { discrepancies: [{ kind: "miswired", intended: { a: { device: "leaf1", name: "Ethernet0" }, b: rightEnd }, discovered: { a: wrongEnd, b: rightEnd } }] },
     linkKey({ a: wrongEnd, b: rightEnd }));
   eq([mis.ghost, mis.wrong], [false, true], "edgeDisplay of a miswired Link");
+  // The heat words: the legend and the panel speak them, and the
+  // model states classes, not words.
+  eq(heatLabel("h0"), "quiet", "heatLabel h0");
+  eq(heatLabel("h1"), "low", "heatLabel h1");
+  eq(heatLabel("h2"), "medium", "heatLabel h2");
+  eq(heatLabel("h3"), "high", "heatLabel h3");
+  eq(heatLabel("h4"), "hot", "heatLabel h4");
+  eq(heatLabel("hX"), "no data", "heatLabel unknown");
+  eq(heatLabel(null), "no data", "heatLabel null");
+  // The relative rank's middle: one Link only ever ranks at t = 0.6
+  // (the mid pin) or t = 1 (the busiest of two movers), so these
+  // literals pin the thresholds the model cannot visit.
+  eq(relativeClass(1e-5, 1e-6, 1e-4), "h2", "relativeClass mid of a 100x range");
+  eq(relativeClass(3e-6, 1e-6, 1e-4), "h1", "relativeClass low mover");
+  eq(relativeClass(1e-4, 1e-6, 1e-4), "h4", "relativeClass busiest");
+  eq(relativeClass(1, 0, 5), null, "relativeClass refuses min <= 0");
+  eq(relativeClass(-1, 1, 5), null, "relativeClass refuses value <= 0");
+  eq(relativeClass(1, 5, 2), null, "relativeClass refuses max < min");
+  // The direction word on the label: both ways, and the idle null.
+  eq(dirMark(2000, 1000), "both", "dirMark symmetric movers");
+  eq(dirMark(2000, 500), "ab", "dirMark ab hotter");
+  eq(dirMark(500, 2000), "ba", "dirMark ba hotter");
+  eq(dirMark(0, 0), null, "dirMark idle");
+  // applyBody's topology fallback: the seq can ride on the inner body.
+  const tb = applyBody(-1, { links: { links: [], seq: 3 } }, null);
+  eq([tb.applied, tb.seq], [true, 3], "applyBody topology seq fallback");
+  // The diff's state words beyond wrong/one-sided.
+  eq(linkState(
+    { a: { device: "leaf1", name: "Ethernet0" }, b: { device: "spine1", name: "Ethernet0" }, a_to_b: null, b_to_a: null },
+    { discrepancies: [{ kind: "unexpected", discovered: { a: { device: "leaf1", name: "Ethernet0" }, b: { device: "spine1", name: "Ethernet0" } } }] },
+  ), "unexpected", "linkState unexpected");
+  // Device nodes: the unreachable state and its reason.
+  eq(deviceProblem({ reachable: false, error: "no route" }), { state: "unreachable", detail: "no route" }, "deviceProblem unreachable");
+  eq(deviceProblem({ reachable: true }), { state: "ok", detail: "" }, "deviceProblem ok");
+  // The panel's formatters, to the digit: the small-multiplier branch.
+  eq(fmtBits(9584), "9.58 kb/s", "fmtBits small multiplier");
+  eq(fmtBits(9584000), "9.58 Mb/s", "fmtBits Mb");
+  // The clock: milliseconds are exactly three digits, and bad input
+  // never throws and never shows a number.
+  const clock = fmtTime("2026-12-06T10:00:03.214Z");
+  if (!/^\d{2}:\d{2}:\d{2}\.\d{3}$/.test(clock)) throw new Error(`fmtTime milliseconds: got ${clock}`);
+  eq(fmtTime(null), "—", "fmtTime null");
+  eq(fmtTime("garbage"), "—", "fmtTime garbage");
+  // The layout: numeric order, hosts under their leaf, nobody outside
+  // the stage — an orphan host included.
+  const lp = fabricLayout(["spine2", "spine10"], [], 1000, 600);
+  if (!(lp.spine2.x < lp.spine10.x)) throw new Error(`fabricLayout numeric order: ${lp.spine2.x} !< ${lp.spine10.x}`);
+  const hp = fabricLayout(
+    ["leaf1", "host1", "host2"],
+    [{ device: "host1", via: { device: "leaf1", name: "Ethernet0" } }, { device: "host2", via: { device: "leaf1", name: "Ethernet4" } }],
+    1000, 600);
+  eq(hp.host1.y, 600 * 0.84, "fabricLayout host row");
+  if (!(hp.host1.x < hp.host2.x)) throw new Error("fabricLayout hosts fan out");
+  const op = fabricLayout(["hostA"], [{ device: "hostA", via: { device: "leafX", name: "Ethernet0" } }], 1000, 600);
+  if (!(op.hostA.x >= 0 && op.hostA.x <= 1000)) throw new Error(`fabricLayout orphan host x: ${op.hostA.x}`);
+  // The bundle's direction: a member without sent data leaves the
+  // direction null, and never crashes on it.
+  const bl = bundleLinks([
+    { a: { device: "leaf1" }, b: { device: "spine1" }, a_to_b: { sent: { bps: 100, pps: 1, utilization: 0.001 } }, b_to_a: { sent: { bps: 200, pps: 2, utilization: 0.002 } } },
+    { a: { device: "spine1" }, b: { device: "leaf1" }, a_to_b: null, b_to_a: null },
+  ]);
+  eq(bl.length, 1, "bundleLinks one bundle");
+  eq([bl[0].a_to_b, bl[0].b_to_a], [null, null], "bundleLinks null-sent member");
 } catch (e) {
   console.error("check.mjs: a whole-result test failed: " + (e instanceof Error ? e.message : String(e)));
   process.exit(1);

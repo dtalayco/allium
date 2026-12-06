@@ -22,3 +22,9 @@ ts	id	event	commit	hash	note	result
 2026-12-06T18:32:25Z	heat-invariant	mutate	e3732b4	f4d8486fc63d113d	killed 0, survived 4, invalid 0. 4 planted of 744 possible, seed 7. Report in verify/mutation/heat-invariant.txt	killed 0 of 4
 2026-12-06T18:34:53Z	heat-invariant	mutate	e3732b4	f4d8486fc63d113d	killed 3, survived 1, invalid 0. 4 planted of 744 possible, seed 7. Report in verify/mutation/heat-invariant.txt	killed 3 of 4
 2026-12-06T18:35:37Z	heat-invariant	mutate	e3732b4	f4d8486fc63d113d	killed 4, survived 0, invalid 0. 4 planted of 744 possible, seed 7. Report in verify/mutation/heat-invariant.txt	killed 4 of 4
+2026-12-06T18:38:41Z	heat-state	mutate	1733212	f4d8486fc63d113d	killed 6, survived 24, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-state.txt	killed 6 of 30
+2026-12-06T18:40:56Z	heat-transition	mutate	71920fb	f4d8486fc63d113d	killed 5, survived 25, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-transition.txt	killed 5 of 30
+2026-12-06T18:43:08Z	heat-precondition	mutate	71920fb	f4d8486fc63d113d	killed 5, survived 25, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-precondition.txt	killed 5 of 30
+2026-12-06T18:45:31Z	heat-postcondition	mutate	dcc4702	f4d8486fc63d113d	killed 15, survived 15, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-postcondition.txt	killed 15 of 30
+2026-12-06T18:47:45Z	heat-invariant	mutate	dcc4702	f4d8486fc63d113d	killed 14, survived 16, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-invariant.txt	killed 14 of 30
+2026-12-06T18:49:58Z	heat-liveness	mutate	dcc4702	f4d8486fc63d113d	killed 6, survived 24, invalid 0. 30 planted of 744 possible, seed 1. Report in verify/mutation/heat-liveness.txt	killed 6 of 30

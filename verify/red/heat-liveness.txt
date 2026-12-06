@@ -1,0 +1,20 @@
+# made by 100x verify mutate
+# command: node verify/kind-filter.mjs liveness
+# defect: poc/web/util.js:192 word: "object" becomes "h1"
+# exit: 1
+# digest: 48baa4df40d7f1a9
+FAIL  heat-liveness. a planted defect made the check fail at poc/web/util.js:192: word: "object" becomes "h1" (exit 1)
+Kind liveness of the heat map's page: one Link, one pass guard, two scales, a stream: 45462 states, 454596 transitions, deepest path 9.
+Exhaustive. Every reachable state was visited, so a pass is a proof for this model and these bounds.
+  assumes one Link between two Devices, its two directions canonicalized to the hotter rate (hi) and the quieter (lo); which end counted what is left out, because every stated property reads the hotter direction's rate
+  assumes the port speed is 1e11 bps or unpolled (null), and the counters never exceed the port, so a utilization stays in 0..1; an API reporting more is outside the model
+  assumes the pass counter is unbounded; the model caps the page's seq at {-1, 0, 0.5, 1} so older, equal, newer and fractional passes all stay reachable in a finite state
+  assumes the world changes one thing at a time, and a new traffic level, a flap or a speed poll is possible only after the page has shown the current truth: the operator's pace. The controller's own cadence (about one pass every 5 s) is outside the model
+  assumes a down Link is not discovered: the world carries no counters for it, and after recovery its counters settle to idle. A Link discovered while a stale diff still names it draws red with its heat class underneath; the model tracks the ghost and the heat class, and the red rule rests on the diff's own field
+  assumes the three-interval (~15 s) bound of the liveness property is about the controller delivering each pass on time and the stream carrying it; the lab captures in the milestone note measure it. This model checks the page's half: an applied pass is shown in the same step, an older pass is never shown, and the stream recovers
+  assumes the label's show/hide decision (dropped on a narrow stage, shown on the top movers or a selection) is layout: the model checks the rate the label would show, not whether it shows
+  assumes bundles are left out: one Link means the grouping is the identity, and bundleLinks keeps its planted tests
+  assumes strong fairness: every step that stays possible is eventually taken
+pass  live:traffic-shows. holds from 6912 states under strong fairness, exhaustive
+FAIL  live:flap-shows. from {"wHi":null,"wLo":null,"wSpeed":null,"wDown":true,"shown":{"hi":null,"lo":null,"speed":null},"diff":null,"seq":-1,"scale":"relative","stream":"wait... the run can stay away from to forever. It gets stuck at {"wHi":null,"wLo":null,"wSpeed":100000000000,"wDown":true,"shown":null,"diff":null,"seq":1,"scale":"relative","stream":"live","ghost":false,"cls":n.... Steps: poll({"seq":null,"shape":"rates"}), flap, poll({"seq":-2,"shape":"rates"}), poll({"seq":1,"shape":"rates"}), speedPoll, streamOpen.
+pass  live:stream-recovers. holds from 15154 states under strong fairness, exhaustive

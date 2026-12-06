@@ -1,0 +1,35 @@
+# made by 100x verify mutate
+# command: node verify/kind-filter.mjs postcondition
+# defect: poc/web/util.js:12 word: "h0" becomes "h2"
+# exit: 1
+# digest: b4a4316d9411afb8
+FAIL  heat-postcondition. a planted defect made the check fail at poc/web/util.js:12: word: "h0" becomes "h2" (exit 1)
+Kind postcondition of the heat map's page: one Link, one pass guard, two scales, a stream: 91014 states, 909996 transitions, deepest path 9.
+Exhaustive. Every reachable state was visited, so a pass is a proof for this model and these bounds.
+  assumes one Link between two Devices, its two directions canonicalized to the hotter rate (hi) and the quieter (lo); which end counted what is left out, because every stated property reads the hotter direction's rate
+  assumes the port speed is 1e11 bps or unpolled (null), and the counters never exceed the port, so a utilization stays in 0..1; an API reporting more is outside the model
+  assumes the pass counter is unbounded; the model caps the page's seq at {-1, 0, 0.5, 1} so older, equal, newer and fractional passes all stay reachable in a finite state
+  assumes the world changes one thing at a time, and a new traffic level, a flap or a speed poll is possible only after the page has shown the current truth: the operator's pace. The controller's own cadence (about one pass every 5 s) is outside the model
+  assumes a down Link is not discovered: the world carries no counters for it, and after recovery its counters settle to idle. A Link discovered while a stale diff still names it draws red with its heat class underneath; the model tracks the ghost and the heat class, and the red rule rests on the diff's own field
+  assumes the three-interval (~15 s) bound of the liveness property is about the controller delivering each pass on time and the stream carrying it; the lab captures in the milestone note measure it. This model checks the page's half: an applied pass is shown in the same step, an older pass is never shown, and the stream recovers
+  assumes the label's show/hide decision (dropped on a narrow stage, shown on the top movers or a selection) is layout: the model checks the rate the label would show, not whether it shows
+  assumes bundles are left out: one Link means the grouping is the identity, and bundleLinks keeps its planted tests
+  assumes strong fairness: every step that stays possible is eventually taken
+FAIL  post:poll. what the map shows equals the computation over the event's data (and 47123 more). Steps: poll({"seq":null,"shape":"rates"}), traffic({"hi":0,"lo":null}), poll({"seq":null,"shape":"rates"}), speedPoll, toggle, poll({"seq":null,"shape":"rates"}).
+pass  pinned:poll. shown, diff, seq, labelBps, ghost pinned on 2000 of 637104 transitions. Each was asked against up to 10 other values, a sample and not a proof, and the model holds more values of shown and labelBps than the 8 it was asked with
+pass  post:traffic. 86400 transitions checked, exhaustive
+pass  pinned:traffic. wHi, wLo pinned on 2000 of 86400 transitions. Each was asked against up to 12 other values, a sample and not a proof, and the model holds more values of wHi than the 8 it was asked with
+pass  post:flap. 2880 transitions checked, exhaustive
+pass  pinned:flap. wDown, wHi, wLo pinned on 2000 of 2880 transitions. Each was asked against up to 7 other values, a sample and not a proof, and the model holds more values of wHi than the 8 it was asked with
+pass  post:unflap. 96 transitions checked, exhaustive
+pass  pinned:unflap. wHi, wLo, wDown pinned. Each was asked against up to 10 other values, a sample and not a proof, and the model holds more values of wHi than the 8 it was asked with
+pass  post:speedPoll. 1488 transitions checked, exhaustive
+pass  pinned:speedPoll. wSpeed pinned. Each was asked against up to 6 other values, a sample and not a proof
+FAIL  post:toggle. the redraw equals the computation at the new scale (and 6707 more). Steps: poll({"seq":null,"shape":"rates"}), traffic({"hi":0,"lo":null}), poll({"seq":null,"shape":"rates"}), speedPoll, poll({"seq":null,"shape":"rates"}), toggle.
+pass  pinned:toggle. scale pinned on 2000 of 91014 transitions. Each was asked against up to 18 other values, a sample and not a proof
+pass  post:streamOpen. 30338 transitions checked, exhaustive
+pass  pinned:streamOpen. stream pinned on 2000 of 30338 transitions. Each was asked against up to 20 other values, a sample and not a proof
+pass  post:streamLost. 30338 transitions checked, exhaustive
+pass  pinned:streamLost. stream pinned on 2000 of 30338 transitions. Each was asked against up to 20 other values, a sample and not a proof
+pass  post:streamLive. 30338 transitions checked, exhaustive
+pass  pinned:streamLive. stream pinned on 2000 of 30338 transitions. Each was asked against up to 20 other values, a sample and not a proof

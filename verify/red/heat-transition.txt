@@ -1,0 +1,8 @@
+# made by 100x verify mutate
+# command: node verify/kind-filter.mjs transition
+# defect: poc/web/util.js:241 word: "miswired" becomes "h2"
+# exit: 1
+# digest: 84186352c5cabea1
+FAIL  heat-transition. a planted defect made the check fail at poc/web/util.js:241: word: "miswired" becomes "h2" (exit 1)
+kind-filter: the checker produced no report:
+check.mjs: a whole-result test failed: edgeDisplay of a miswired Link: got [false,false], want [false,true]
