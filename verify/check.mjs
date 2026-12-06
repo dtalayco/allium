@@ -26,7 +26,57 @@
 // postconditions tie them to the spec; the model never reimplements
 // them.
 
-import { linkKey, applyBody, edgeDisplay } from "../poc/web/util.js";
+import {
+  linkKey, bundleKey, applyBody, edgeDisplay, linkState, sparkSeries, sparkPath, fmtBits, fmtPct,
+} from "../poc/web/util.js";
+
+// ---- Whole-result tests. ------------------------------------------
+// The model states the page's promises; these literal tests catch what
+// the model does not model: the key format the patch panel interops
+// with, the diff's two-endpoint matching, the history sparkline's
+// numbers, and the panel's formatters. A defect here is invisible to
+// every guard, post and invariant, and these are the checks that see
+// it (properties: keep a few whole-result tests). They run before the
+// engine, so a failure exits before any state is visited.
+try {
+  const eq = (got, want, what) => {
+    const a = JSON.stringify(got), b = JSON.stringify(want);
+    if (a !== b) throw new Error(`${what}: got ${a}, want ${b}`);
+  };
+  // The Link key: device:port pairs, the lower end first, joined "<->".
+  // Both orders of the ends, because the join is a conditional and a
+  // defect in either branch must be seen.
+  eq(linkKey({ a: { device: "leaf1", name: "Ethernet0" }, b: { device: "spine1", name: "Ethernet0" } }),
+    "leaf1:Ethernet0<->spine1:Ethernet0", "linkKey");
+  eq(linkKey({ a: { device: "spine1", name: "Ethernet0" }, b: { device: "leaf1", name: "Ethernet0" } }),
+    "leaf1:Ethernet0<->spine1:Ethernet0", "linkKey with the ends reversed");
+  eq(bundleKey("spine1", "leaf1"), "leaf1<->spine1", "bundleKey with the ends reversed");
+  // A discrepancy that names only one end of the Link does not name it.
+  eq(linkState(
+    { a: { device: "leaf1", name: "Ethernet0" }, b: { device: "spine1", name: "Ethernet0" }, a_to_b: null, b_to_a: null },
+    { discrepancies: [{ kind: "down", intended: { a: { device: "leaf9", name: "Ethernet9" }, b: { device: "spine1", name: "Ethernet0" } } }] },
+  ), "ok", "linkState with a one-end match");
+  // The history series drops the samples without a rate, never zeroes them.
+  eq(sparkSeries([{ rates: { out_bps: 5 } }, { rates: {} }, null, { rates: { out_bps: 7 } }]), [5, 7], "sparkSeries");
+  // The sparkline: fewer than two values is empty; two values are a line.
+  eq(sparkPath([1]), "", "sparkPath with one value");
+  eq(sparkPath([1, 2], 236, 34), "0.0,17.0 236.0,3.0", "sparkPath with two values");
+  // The panel's formatters: the known rate/speed pair, to the digit.
+  eq(fmtBits(958400), "958 kb/s", "fmtBits");
+  eq(fmtBits(null), "—", "fmtBits with no data");
+  eq(fmtPct(0.1234), "12.3%", "fmtPct");
+  // A discovered Link a diff calls miswired is wrong and not a ghost.
+  const wrongEnd = { device: "leaf1", name: "Ethernet8" };
+  const rightEnd = { device: "spine1", name: "Ethernet0" };
+  const mis = edgeDisplay("absolute",
+    [{ a: wrongEnd, b: rightEnd, a_to_b: null, b_to_a: null }],
+    { discrepancies: [{ kind: "miswired", intended: { a: { device: "leaf1", name: "Ethernet0" }, b: rightEnd }, discovered: { a: wrongEnd, b: rightEnd } }] },
+    linkKey({ a: wrongEnd, b: rightEnd }));
+  eq([mis.ghost, mis.wrong], [false, true], "edgeDisplay of a miswired Link");
+} catch (e) {
+  console.error("check.mjs: a whole-result test failed: " + (e instanceof Error ? e.message : String(e)));
+  process.exit(1);
+}
 
 // The one Link under test, and its key.
 const A = { device: "leaf1", name: "Ethernet0" };

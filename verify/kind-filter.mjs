@@ -32,7 +32,15 @@ if (r.error) { console.error("kind-filter: " + r.error.message); process.exit(2)
 if (r.status === 2) { process.stderr.write(r.stderr); process.exit(2); }
 if (r.status !== 0 && r.status !== 1) { console.error("kind-filter: the checker died with code " + r.status); process.exit(2); }
 
-const j = JSON.parse(r.stdout);
+let j;
+try {
+  j = JSON.parse(r.stdout);
+} catch {
+  // The checker failed before it could report (a whole-result test, or
+  // a crash): the failing output on stderr is the record.
+  console.error("kind-filter: the checker produced no report:\n" + (r.stderr || r.stdout || "(nothing)"));
+  process.exit(1);
+}
 const keep = j.checks.filter((c) => KINDS[kind](c.name));
 const lines = [];
 lines.push(`Kind ${kind} of ${j.model}: ${j.states} states, ${j.transitions} transitions, deepest path ${j.depth}.`);

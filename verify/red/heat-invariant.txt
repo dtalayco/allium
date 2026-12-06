@@ -1,0 +1,8 @@
+# made by 100x verify mutate
+# command: node verify/kind-filter.mjs invariant
+# defect: poc/web/util.js:250 arithmetic: + becomes -
+# exit: 1
+# digest: e02067c2c6f6a459
+FAIL  heat-invariant. a planted defect made the check fail at poc/web/util.js:250: arithmetic: + becomes - (exit 1)
+kind-filter: the checker produced no report:
+check.mjs: a whole-result test failed: linkKey with the ends reversed: got "NaNspine1:Ethernet0", want "leaf1:Ethernet0<->spine1:Ethernet0"
