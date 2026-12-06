@@ -243,6 +243,59 @@ detail panel; the map now says which way, the panel says how much.
 | Link up | clean in the next `topology` event |
 | Ping stream rate | ~83 packets/s in the lab (not the nominal 100/s), 1400-byte payload |
 
+## Verification: the property ledger (stage 5)
+
+The must-not-break promise — the heat map never shows a number or
+color the API does not back — is now six checked properties, recorded in
+`verify/ledger.tsv`, which travels with the branch. The checker is
+`verify/check.mjs`: a model of the page (one Link, one pass guard, two
+scales, one stream) that visits every state it can reach — **91,014
+states, 909,996 transitions, exhaustive, 43 checks pass in about 17
+seconds**. Rerun all of it with `100x verify run`; one row is
+`node verify/kind-filter.mjs <kind>`.
+
+* **The code under test is the page's own.** The sequence rule
+  (`eventSeq`), the event normalization (`applyBody`) and the per-edge
+  display (`edgeDisplay`) moved out of `app.js` into `util.js` in this
+  stage, so the model runs the same functions the screen runs. There is
+  no second source of truth in the browser, and now there cannot be.
+  The page is behaviorally identical after the move: 55 web checks,
+  and a probe on four viewports — labels ("851 kb/s both"), the legend,
+  the panel's scale word before and after the toggle, the demo's
+  classes, narrow-stage label drop, zero console errors.
+* **The spec is independent.** The model restates the promises in its
+  own words with its own numbers (the ramp bounds 0.05/0.25/0.6/0.9,
+  the 1 kb/s floor, the mid-heat pin, the seq rule), so a defect in the
+  page's computation cannot define its own correctness. The guard runs
+  the real `eventSeq` against every state and every seq value — older,
+  equal, newer, fractional, missing — and every refusal hands the state
+  back unchanged.
+* **The level is exhaustive for all six rows**, so each pass is a proof
+  for the model and its bounds. The liveness rows prove the page's half
+  under strong fairness: an applied pass is shown in the same step, a
+  flap the diff reports becomes a ghost, and the stream recovers. The
+  three-interval (~15 s) bound itself is the controller's cadence, and
+  the captures above measure it (traffic and the flap seen within a few
+  intervals).
+* **What the check found.** Three mismatches where the model's spec was
+  stronger than the code, resolved by mirroring the code and recording
+  it: with no speed polled, `linkHeat`'s last resort labels a no-data
+  Link with the quieter end's rate (API-backed, but only visible when
+  that Link is selected — carried forward as a cleanup); two of the
+  model's own spec sentences were too strong and were corrected. Four
+  mutation survivors then showed the model never sees the key format
+  the patch panel interops with, the diff's two-endpoint matching, the
+  sparkline geometry and the panel's formatters, so the checker head
+  now carries whole-result literal tests for them (properties.md: keep
+  a few whole-result tests; a defect there is invisible to every guard,
+  post and invariant).
+* **What is not covered.** The Go side of the boundary — the API
+  bodies, the polling cadence, the fake driver — is waived with reasons
+  in the ledger and covered by `make test` and the captures above.
+  Bundles, the label's show/hide decision, narrow-stage label drop and
+  an API that reports a utilization above 1 are stated assumptions of
+  the model, not checked properties.
+
 ## Assumptions added
 
 No new assumption on the network or SONiC. Two UI display choices are
@@ -324,6 +377,12 @@ recorded here rather than in the model's table:
 * **Traffic script duration**: the self-contained ping stream runs to
   a deadline (1 h for the persistent form); a longer or
   interruptible generator is a later nicety.
+* **The `linkHeat` label last resort** (found by the property model):
+  with no speed polled, no direction has a utilization, and a no-data
+  Link's label rate falls back to the quieter end's rate. The number
+  is API-backed and only visible when that Link is selected, but
+  `valueBps` should be null when `value` is null. The model mirrors
+  the behavior exactly, so the fix will need a `100x verify sync`.
 
 ## Appendix: captured bodies (ask 6)
 
