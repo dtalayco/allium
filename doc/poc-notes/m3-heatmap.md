@@ -16,8 +16,13 @@ M3 works end to end:
   Link or a Device shows its details, both directions' rates, and the
   history the API already serves.
 * Two lab scripts make it move: `traffic.sh` (a fast ping stream
-  between two hosts) and `flap.sh` (a Link down/up through webmesh).
-  `demo.sh` runs them together and prints the API's before/during/after.
+  between two hosts; the fabric is ECMP, so it also reads `/links`
+  after start and reports which Links the stream actually crossed,
+  warning when an optional named Link key is not among them — the
+  command says what it loaded, not what was asked) and `flap.sh` (a
+  Link down/up through webmesh; an interrupt during a down-hold
+  brings the Link back up). `demo.sh` runs them together and prints
+  the API's before/during/after.
 
 On the lab, with pings from host1 to host3 (1400-byte, ~83/s) and the
 quiet leaf2→spine2 uplink flapping:
@@ -72,7 +77,7 @@ These are the main lessons:
 | Static heat map page (map, detail panel, live colors, stream-lost state) | `poc/web/` (`index.html`, `app.js`, `style.css`), served at the controller's root via `go:embed` |
 | Shared utilization/layout computation, pure and testable under `node` | `poc/web/util.js` + `poc/web/util.test.mjs` (`make web-test`) |
 | One pinned CDN graph library (Cytoscape.js 3.33.1) | `poc/web/index.html` |
-| Traffic script: host-to-host ping stream, one command up/down | `poc/lab/traffic.sh` |
+| Traffic script: host-to-host ping stream, reports the Links it crossed | `poc/lab/traffic.sh` |
 | Link-flap script: down/up a named Link through webmesh | `poc/lab/flap.sh` |
 | Milestone demo: up the lab + controller, run traffic and a flap, print before/during/after | `poc/lab/demo.sh` |
 | API: `GET /api/v1/attachments` (host wiring from the Intended topology) | `poc/internal/api/` |
@@ -150,16 +155,25 @@ icons) is decoration and holds no number.
   would rank noise: with nothing above the floor the scale has no
   bounds and every Link reads quiet, which is the honest picture. The
   threshold matches the "moving" line `demo.sh` reports.
-* When only one Link (or one path) is moving, the scale pins it at mid
-  heat rather than claiming 90%+ of port speed. The numbers never
-  change with the scale; the legend says which scale is coloring the
-  map.
+* When the moving Links are equally busy — one mover, or a set whose
+  log span is near zero — the rank blends toward the top of the live
+  range and the mover reads **busiest**: busiest of what moves now,
+  not a claim about port speed. The numbers never change with the
+  scale; the legend says which scale is coloring the map. (Judge
+  review round 1: an earlier cut pinned the even set at mid heat,
+  which kept the legend's "busiest" swatch from ever being honest —
+  the moment never reached the top color — and moved the flicker to
+  the pin threshold. The blend has no threshold to flip on.)
 * The moving set colors from low (h1) to hot (h4): the quietest Link
-  that moves still reads as moving, the quiet class (h0) belongs to
-  Links that are not moving, and the no-data color to Links that have
-  not reported. (Judge pass 1: at phone sizes the quietest moving Link
-  was previously the same color as idle Links, which read "off" when
-  they were one sixth of the top rate.)
+  that moves still reads as moving. A Link that is **measured and
+  quiet** (counters present, nothing above the moving floor) reads
+  the quiet class (h0) — the same "not moving" the panel says — and
+  only a Link that has **not reported** reads the no-data color.
+  (Judge pass 1: at phone sizes the quietest moving Link was
+  previously the same color as idle Links, which read "off" when
+  they were one sixth of the top rate. Round 1: measured-idle Links
+  drawn no-data made the map disagree with the panel that called
+  them quiet.)
 
 ### Scale numerics (the flicker)
 
@@ -169,11 +183,12 @@ icons) is decoration and holds no number.
   and the color flipped on every event (a hot Link read quiet for a
   moment, then hot again), while the API and the page's data were
   correct every second.
-* The fix pins the moving set at one mid heat when its span is under
-  2× (the same call the one-moving-Link case makes), and applies the
-  moving floor *before* the scale: a quiet Link under the floor reads
-  the quietest class, and a Link with no data at all reads the no-data
-  color, so neither inherits the pin.
+* The fix blends the rank continuously toward the top of the live
+  range as the span closes (a full blend at span zero — an even set
+  reads busiest), so there is no threshold where the class can flip,
+  and applies the moving floor *before* the scale: a Link measured
+  under the floor reads quiet (h0), and a Link with no data at all
+  reads the no-data color, so neither inherits the blend.
 * Verified tick by tick: 30 consecutive seconds of steady traffic, the
   page's state and color track the API every second with no flip, and
   the idle fabric reads fully quiet.
@@ -229,6 +244,21 @@ detail panel; the map now says which way, the panel says how much.
   history" in the detail panel, and "stream lost" on a dropped event
   stream. These are drawn, not left empty. (Full no-lab appearance is
   a judge-focus item for the review rounds.)
+* **A failed pass is its own state** (review round 1): the topology
+  event carries only an error, and while it stands the page must not
+  sit under a LIVE badge with the last pass frozen as if it were
+  current. The banner says what failed, the edges dim to no data, and
+  the last pass is kept for when a good one lands. The banner has one
+  writer (`renderBanner`) with a priority — failed pass, then lost
+  stream, then first load — because a reconnect to a still-failed
+  pass must not present a healthy page over a dimmed map. The related
+  stream fix: the controller's pass counter restarts at 1 on every
+  boot, so the page drops its sequence guard when the stream
+  re-opens — otherwise a controller restart froze the map under a
+  LIVE badge refusing the new boot's events as "older".
+* The one external dependency is a pinned CDN file. If it did not
+  load, the page says so (and the tag carries an SRI hash) instead of
+  showing a blank map.
 
 ## Measured timings and rates
 
