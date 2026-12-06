@@ -288,10 +288,10 @@ The must-not-break promise — the heat map never shows a number or
 color the API does not back — is now six checked properties, recorded in
 `verify/ledger.tsv`, which travels with the branch. The checker is
 `verify/check.mjs`: a model of the page (one Link, one pass guard, two
-scales, one stream) that visits every state it can reach — **91,014
-states, 909,996 transitions, exhaustive, 43 checks pass in about 17
-seconds**. Rerun all of it with `100x verify run`; one row is
-`node verify/kind-filter.mjs <kind>`.
+scales, one stream, one failed pass) that visits every state it can
+reach — **182,028 states, 2,002,020 transitions, exhaustive, 47 checks
+pass in about 36 seconds**. Rerun all of it with `100x verify run`; one
+row is `node verify/kind-filter.mjs <kind>`.
 
 * **The code under test is the page's own.** The sequence rule
   (`eventSeq`), the event normalization (`applyBody`) and the per-edge
@@ -346,6 +346,20 @@ seconds**. Rerun all of it with `100x verify run`; one row is
   skip, the scale branch) are display-math defects, caught by exactly
   the rows whose promises they violate. Union: 30 of 30.** Each row's
   first caught defect is its failing run, in `verify/red/`.
+* **Re-synced after review round 1.** The scale fixes changed the
+  display code, so the ledger's rows went stale by design and the upkeep
+  pass ran: the model was restated from the code (the continuous rank
+  blend, measured-quiet `h0`, and a new `passError` state with a
+  `passFail` step and a `pass-error-dims` invariant for the failed-pass
+  fix), all six row commands re-ran green, a seeded measured-quiet
+  defect failed `inv:display-relative` with a counterexample before it
+  was restored, and `mutate heat-invariant` (seed 7, 10 defects) caught
+  6 — every survivor read: one unreachable fallback branch (the last
+  ramp step's `upTo` is Infinity, so the mutation changes nothing a
+  person could see), one zero/zero arrow choice (arbitrary by nature),
+  and two planted-test territories where the row's command does not
+  reach — one of them a real gap, `fmtBits` never tried in [10, 11),
+  closed with a literal. The web checks stand at 56.
 * **What is not covered.** The Go side of the boundary — the API
   bodies, the polling cadence, the fake driver — is waived with reasons
   in the ledger and covered by `make test` and the captures above.

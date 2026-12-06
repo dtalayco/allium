@@ -46,3 +46,16 @@ ts	id	event	commit	hash	note	result
 2026-12-06T19:06:54Z	heat-postcondition	run	17a6134	f4d8486fc63d113d	exit 0, 17.1 s	holds
 2026-12-06T19:07:11Z	heat-invariant	run	17a6134	f4d8486fc63d113d	exit 0, 17.1 s	holds
 2026-12-06T19:07:28Z	heat-liveness	run	17a6134	f4d8486fc63d113d	exit 0, 16.8 s	holds
+2026-12-06T19:46:35Z	heat-state	run	09ab9f6	74e482f2f548211d	exit 0, 35 s	holds
+2026-12-06T19:47:10Z	heat-transition	run	09ab9f6	74e482f2f548211d	exit 0, 35.9 s	holds
+2026-12-06T19:47:46Z	heat-precondition	run	3068782	74e482f2f548211d	exit 0, 38.3 s	holds
+2026-12-06T19:48:24Z	heat-postcondition	run	3068782	74e482f2f548211d	exit 0, 37.8 s	holds
+2026-12-06T19:49:02Z	heat-invariant	run	3068782	74e482f2f548211d	exit 0, 38.3 s	holds
+2026-12-06T19:49:40Z	heat-liveness	run	3068782	74e482f2f548211d	exit 0, 35.2 s	holds
+2026-12-06T19:56:25Z	heat-invariant	mutate	3068782	74e482f2f548211d	killed 6, survived 4, invalid 0. 10 planted of 751 possible, seed 7. Report in verify/mutation/heat-invariant.txt	killed 6 of 10
+2026-12-06T19:59:00Z	heat-state	sync	b6934f7	74e482f2f548211d	Read util.js diff (460554f): relativeClass blends continuously toward the top of the live range (SPAN_PIN 0.3), edgeDisplay gives measured-and-quiet h0; model relClsSpec restated from the code, never from the result; row command re-run green (182028 states)	holds
+2026-12-06T19:59:00Z	heat-transition	sync	b6934f7	74e482f2f548211d	Read util.js diff: the blend changes rank math only; eventSeq/applyBody/edgeDisplay step semantics unchanged; the model gained a passError field with a passFail step and the poll/toggle posts guard it; row command re-run green	holds
+2026-12-06T19:59:00Z	heat-precondition	sync	b6934f7	74e482f2f548211d	Read util.js diff: no guard changed — eventSeq and the pre rules are untouched; the blend only moves the rank computation inside relativeClass; row command re-run green	holds
+2026-12-06T19:59:04Z	heat-postcondition	sync	b6934f7	74e482f2f548211d	Read util.js diff: post specs updated with the code — the poll/toggle posts check cls against the blend restatement, passFail posts pin cls/labelBps null and data untouched; a seeded measured-quiet defect (h0 rule removed) failed inv:display-relative with a counterexample before restore; row command re-run green	holds
+2026-12-06T19:59:04Z	heat-invariant	sync	b6934f7	74e482f2f548211d	Read util.js diff: display invariants guarded by passError, new pass-error-dims line, relClsSpec follows the blend; mutation seed 7 max 10: 6/10 caught, survivors read — at(-1) fallback unreachable (last step upTo Infinity, equivalent), dirMark tie edge only differs at zero/zero (arbitrary arrow), one-sided word and fmtBits threshold are planted-test territory (fmtBits gap closed in b6934f7); row command re-run green	holds
+2026-12-06T19:59:04Z	heat-liveness	sync	b6934f7	74e482f2f548211d	Read util.js diff: no liveness change — the stream/poll/recover steps and their assumptions are untouched; the blend and h0 rule do not affect recovery; row command re-run green	holds
