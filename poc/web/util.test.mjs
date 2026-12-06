@@ -10,7 +10,7 @@ import {
   heatClass, heatLabel, sentUtilization, linkHeat, linkKey, linkState,
   relativeClass, relativeMovingClass, heatBounds, fmtBits, fmtPct,
   sparkSeries, sparkPath, ghostLinks, fabricLayout, bundleLinks,
-  unitState, dirMark,
+  unitState, dirMark, eventSeq, applyBody, edgeDisplay, unitId,
 } from "./util.js";
 
 let n = 0;
@@ -432,6 +432,118 @@ check("fabricLayout: every device lands inside the stage", () => {
     assert.ok(p[d].x >= padX && p[d].x <= fab.w - padX, d + " x");
     assert.ok(p[d].y > 0 && p[d].y < fab.h, d + " y");
   }
+});
+
+// --- the page's state and display ---------------------------------
+// The sequence rule, the event normalization and the per-edge display
+// are pulled out of app.js into util.js, so the property check runs
+// the same code the screen does. These are the planted cases for
+// that code: one event shape per rule, one boundary per ramp, and
+// the ghost that must carry no numbers.
+
+const A = { device: "leaf1", name: "Ethernet0" };
+const Bd = { device: "spine1", name: "Ethernet0" };
+const pageKey = linkKey({ a: A, b: Bd });
+const dir = (bps, util) => (bps == null ? null : { sent: { bps, utilization: util } });
+const lnk = (abBps, abU, baBps, baU) => ({ a: A, b: Bd, a_to_b: dir(abBps, abU), b_to_a: dir(baBps, baU) });
+
+check("eventSeq: an older seq is refused and the page keeps its pass", () => {
+  assert.deepEqual(eventSeq(5, 4), { apply: false, seq: 5 });
+  assert.deepEqual(eventSeq(5, -1), { apply: false, seq: 5 });
+});
+
+check("eventSeq: same-seq and newer events are applied", () => {
+  // Within a pass the rates event is newer data, not a stale one.
+  assert.deepEqual(eventSeq(5, 5), { apply: true, seq: 5 });
+  assert.deepEqual(eventSeq(5, 6), { apply: true, seq: 6 });
+});
+
+check("eventSeq: a missing seq on either side never refuses", () => {
+  assert.deepEqual(eventSeq(-1, 3), { apply: true, seq: 3 }); // first paint predates seq
+  assert.deepEqual(eventSeq(5, null), { apply: true, seq: 5 }); // the page's seq stays
+});
+
+check("applyBody: the topology shape carries links and diff", () => {
+  const l = lnk(null, null, null, null);
+  const r = applyBody(-1, { seq: 2, links: { seq: 2, links: [l], polled_at: "t" }, diff: { discrepancies: [] } }, null);
+  assert.equal(r.applied, true);
+  assert.equal(r.seq, 2);
+  assert.deepEqual(r.body.links, [l]);
+  assert.deepEqual(r.body.diff, { discrepancies: [] });
+});
+
+check("applyBody: a rates event keeps the diff the page already has", () => {
+  const d = { discrepancies: [{ kind: "down" }] };
+  const r = applyBody(1, { seq: 2, links: [lnk(null, null, null, null)] }, d);
+  assert.equal(r.applied, true);
+  assert.deepEqual(r.body.diff, d);
+});
+
+check("applyBody: an older, malformed or absent event is refused", () => {
+  assert.equal(applyBody(3, { seq: 2, links: [lnk(null, null, null, null)] }, null).applied, false);
+  assert.equal(applyBody(-1, { seq: 1, links: "x" }, null).applied, false);
+  assert.equal(applyBody(-1, null, null).applied, false);
+});
+
+check("edgeDisplay: absolute reads the ramp, the label is the hotter direction's rate", () => {
+  const d = edgeDisplay("absolute", [lnk(5e9, 0.05, 2e9, 0.02)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, "h1"); // 0.05 is low, not quiet: the step's upTo is exclusive
+  assert.equal(d.labelBps, 5e9);
+});
+
+check("edgeDisplay: absolute with no sent data is no data, never quiet", () => {
+  const d = edgeDisplay("absolute", [lnk(null, null, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, null);
+  assert.equal(d.labelBps, null);
+});
+
+check("edgeDisplay: relative pins a lone moving Link at mid heat", () => {
+  const d = edgeDisplay("relative", [lnk(9e5, 9e-6, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, "h3");
+  assert.equal(d.labelBps, 9e5);
+});
+
+check("edgeDisplay: relative under the moving floor reads no data when nothing moves", () => {
+  const d = edgeDisplay("relative", [lnk(500, 5e-9, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, null);
+  assert.equal(d.labelBps, 500);
+});
+
+check("edgeDisplay: a ghost carries no rate and the red word", () => {
+  const diff = { discrepancies: [{ kind: "down", intended: { a: A, b: Bd } }] };
+  const d = edgeDisplay("relative", [], diff, pageKey);
+  assert.equal(d.ghost, true);
+  assert.equal(d.cls, null);
+  assert.equal(d.labelBps, null);
+});
+
+check("edgeDisplay: a discovered Link a stale diff names is wrong, not a ghost", () => {
+  const l = lnk(null, null, null, null);
+  const down = { discrepancies: [{ kind: "down", intended: { a: A, b: Bd } }] };
+  // A discovered unit wins, exactly as renderStructure draws a ghost
+  // only for a key that is not discovered.
+  const d0 = edgeDisplay("absolute", [l], down, pageKey);
+  assert.equal(d0.ghost, false);
+  assert.equal(d0.wrong, true);
+  const inc = { inconsistencies: [{ local: A, remote: Bd }] };
+  const d = edgeDisplay("absolute", [l], inc, pageKey);
+  assert.equal(d.ghost, false);
+  assert.equal(d.oneSided, true);
+  assert.equal(d.wrong, false);
+});
+
+check("edgeDisplay: a miswired discovered Link is wrong", () => {
+  const wrongEnd = { device: "leaf1", name: "Ethernet8" };
+  const l = { a: wrongEnd, b: Bd, a_to_b: null, b_to_a: null };
+  const mis = { discrepancies: [{ kind: "miswired", intended: { a: A, b: Bd }, discovered: { a: wrongEnd, b: Bd } }] };
+  const d = edgeDisplay("absolute", [l], mis, linkKey(l));
+  assert.equal(d.ghost, false);
+  assert.equal(d.wrong, true);
+});
+
+check("unitId: a bundle keys by device pair, a Link by its Interfaces", () => {
+  assert.equal(unitId({ members: [1], key: "leaf1<->spine1" }), "leaf1<->spine1");
+  assert.equal(unitId(lnk(null, null, null, null)), pageKey);
 });
 
 console.log("\n" + n + " checks passed");

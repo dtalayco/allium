@@ -147,6 +147,102 @@ export function relativeMovingClass(value, lo, hi) {
   return cls === "h0" ? "h1" : cls;
 }
 
+// unitId is a unit's edge id: the bundle key for a bundle, the Link
+// key for a single Link. Ghosts and Intended Links key by Link.
+export function unitId(u) {
+  return u.members ? u.key : linkKey(u);
+}
+
+// The page's state and display, pulled out of app.js so the property
+// check runs the same code the screen does. These are pure: they take
+// the page's held data and return what the page would hold or draw,
+// and never touch the DOM. The screen half in app.js is these
+// functions with rendering on the end, so there is no second source
+// of truth in the browser.
+
+// eventSeq is the page's sequence rule. An event is applied when its
+// seq is newer than the pass the page last showed, or when either side
+// has no seq yet (the first paint may predate seq). Same-seq events
+// are applied: within a pass the rates event is newer data than the
+// topology event, not a stale one. An older seq is refused and the
+// page keeps what it shows.
+export function eventSeq(pageSeq, bodySeq) {
+  if (bodySeq != null && pageSeq >= 0 && bodySeq < pageSeq) {
+    return { apply: false, seq: pageSeq };
+  }
+  return { apply: true, seq: bodySeq != null ? bodySeq : pageSeq };
+}
+
+// applyBody is the data half of applying an event or a first paint: it
+// normalizes the two event shapes (a rates event carries links as an
+// array; a topology event carries the /links body and the /diff body),
+// applies the sequence rule, and returns what the page would hold. An
+// unapplied body leaves the page exactly as it was.
+export function applyBody(pageSeq, raw, prevDiff) {
+  if (!raw) return { applied: false, seq: pageSeq, body: null };
+  let body;
+  if (Array.isArray(raw.links)) {
+    body = {
+      seq: raw.seq,
+      polled_at: raw.polled_at,
+      rates_at: raw.rates_at,
+      links: raw.links,
+      diff: raw.diff,
+    };
+  } else if (raw.links && typeof raw.links === "object" && Array.isArray(raw.links.links)) {
+    body = {
+      seq: raw.seq != null ? raw.seq : raw.links.seq,
+      polled_at: raw.polled_at || raw.links.polled_at,
+      rates_at: raw.rates_at,
+      links: raw.links.links,
+      diff: raw.diff,
+    };
+  } else {
+    return { applied: false, seq: pageSeq, body: null };
+  }
+  const r = eventSeq(pageSeq, body.seq);
+  if (!r.apply) return { applied: false, seq: pageSeq, body: null };
+  body.diff = body.diff != null ? body.diff : prevDiff;
+  return { applied: true, seq: r.seq, body };
+}
+
+// edgeDisplay is what the map draws for one unit, from the units it
+// renders, the diff and the scale: the heat class for its color, the
+// bit rate its label shows, and whether it is a ghost (an Intended
+// Link the diff says is not discovered: red, no rates, no numbers
+// invented), whether the diff calls it wrong (down or miswired) or
+// one-sided. This is the map's honesty core: a moving Link ranks low
+// to hot on the relative scale, everything else reads the absolute
+// ramp or the not-moving color, and a ghost carries no rate.
+export function edgeDisplay(scale, units, diff, key) {
+  // A discovered unit wins: renderStructure only draws a ghost for a
+  // key that is not discovered, so a Link a stale diff still names is
+  // red through unitState, not a ghost.
+  const u = (units || []).find((x) => unitId(x) === key);
+  const g = u ? null : (ghostLinks(diff) || []).find((x) => linkKey(x) === key);
+  if (g) return { ghost: true, cls: null, labelBps: null, wrong: false, oneSided: false };
+  if (!u) return { ghost: false, cls: null, labelBps: null, wrong: false, oneSided: false };
+  const heat = linkHeat(u);
+  const [lo, hi] = scale === "relative" ? heatBounds(units) : [null, null];
+  const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
+  const cls =
+    scale === "absolute"
+      ? heat.cls
+      : moving
+        ? relativeMovingClass(heat.value, lo, hi)
+        : lo != null
+          ? "h0"
+          : null;
+  const st = unitState(u, diff);
+  return {
+    ghost: false,
+    cls,
+    labelBps: heat.valueBps,
+    wrong: st === "down" || st === "miswired",
+    oneSided: st === "one-sided",
+  };
+}
+
 export function linkKey(link) {
   const a = link.a, b = link.b;
   const ka = a.device + ":" + a.name;

@@ -5,9 +5,10 @@
 
 import {
   heatSteps, heatClass, heatLabel, linkHeat, linkKey, linkState,
-  deviceProblem, fmtBits, fmtPct, fmtTime, relativeClass, heatBounds,
+  deviceProblem, fmtBits, fmtPct, fmtTime, heatBounds, unitId,
+  applyBody, edgeDisplay,
   MOVING_FLOOR_BPS, sparkSeries, sparkPath, ghostLinks, fabricLayout,
-  bundleLinks, unitState, dirMark, relativeMovingClass,
+  bundleLinks, dirMark, relativeMovingClass,
 } from "./util.js";
 
 const API = "api/v1"; // same origin, the controller serves both
@@ -22,10 +23,9 @@ const BUNDLE_VIEW = new URLSearchParams(location.search).get("bundles") !== "0";
 
 // unitsOf is what the map renders as fabric edges: the Links grouped
 // by device pair with the bundle view on, the Links as-is with it
-// off. unitId is a unit's edge id: the bundle key for a bundle, the
-// link key for a Link.
+// off. unitId (a unit's edge id) lives in util.js with the rest of
+// the display computation.
 const unitsOf = (links) => (BUNDLE_VIEW ? bundleLinks(links) : links);
-const unitId = (u) => (u.members ? u.key : linkKey(u));
 
 // ---- state ------------------------------------------------------
 
@@ -300,7 +300,6 @@ const dirSuffix = (e, l) => {
 function refreshHeats() {
   if (!cy || !state.links) return;
   const units = unitsOf(state.links.links);
-  const [lo, hi] = state.scale === "relative" ? heatBounds(units) : [null, null];
   // The edges hold the unit they were drawn with, but rates arrive on
   // every event without a structural change: rebind each edge to the
   // unit it is now, so the map shows the latest pass, not a snapshot.
@@ -314,35 +313,23 @@ function refreshHeats() {
     const l = e.data("link");
     if (!l) return;
     e.removeClass("h0 h1 h2 h3 h4 bad one-sided sel");
-    const heat = linkHeat(l);
-    // A Link under the moving floor is not ranked: it reads the
-    // quietest class while something else moves, and no class (the
-    // no-data color) when nothing does. The scale only orders the
-    // moving set, so the floor is applied here, before the scale.
-    const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
-    const cls =
-      state.scale === "absolute"
-        ? heat.cls
-        : moving
-          ? relativeMovingClass(heat.value, lo, hi)
-          : lo != null
-            ? "h0"
-            : null;
-    const st = unitState(l, state.diff);
-    // A ghost is an Intended Link the diff says is not discovered:
-    // down, missing or miswired. It is always wrong, so always bad —
-    // unitState only re-derives discovered units, and a ghost is not
-    // one of them.
+    // The heat class, the label's bit rate and the ghost/wrong/
+    // one-sided words come from edgeDisplay in util.js — the same
+    // code the property check runs. The moving floor, the relative
+    // ramp, the absolute ramp and the rule that a ghost carries no
+    // numbers all live there, so the screen cannot disagree with the
+    // check about what the map shows.
+    const d = edgeDisplay(state.scale, units, state.diff, e.id());
     const ghost = e.data("ghost");
-    const wrong = ghost != null || st === "down" || st === "miswired";
+    const wrong = d.ghost || d.wrong;
     const color = wrong
       ? getComputedStyle(document.documentElement).getPropertyValue("--bad").trim()
-      : heatColor(cls);
+      : heatColor(d.cls);
     if (wrong) e.addClass("bad");
-    else if (st === "one-sided") e.addClass("one-sided");
+    else if (d.oneSided) e.addClass("one-sided");
     e.style("line-color", color);
-    if (cls) e.addClass(cls);
-    const rank = cls ? Number(cls.slice(1)) : -1;
+    if (d.cls) e.addClass(d.cls);
+    const rank = d.cls ? Number(d.cls.slice(1)) : -1;
     const isSel = state.selected && state.selected.kind === "link" && state.selected.key === e.id();
     // A ghost edge is labeled with what is wrong with it. A real edge
     // is labeled with the bit rate of the direction that set its heat,
@@ -356,7 +343,7 @@ function refreshHeats() {
     const narrow = cy.container().clientWidth < 520;
     e.style("label", ghost
       ? (narrow ? "" : ghost)
-      : !narrow && (isSel || rank >= 2) ? fmtBits(heat.valueBps) + dirSuffix(e, l) : "");
+      : !narrow && (isSel || rank >= 2) ? fmtBits(d.labelBps) + dirSuffix(e, l) : "");
   });
   cy.nodes().forEach((n) => {
     n.removeClass("bad sel");
@@ -721,30 +708,19 @@ function drawSparks() {
 
 // ---- event stream ---------------------------------------------------
 
-function applyLinksBody(raw, kind) {
-  if (!raw) return;
-  // A topology event carries links as the /links body and diff as the
-  // /diff body; a rates event carries links as the array directly, and
-  // both share the pass's seq. Normalize both to one shape and let
-  // same-seq events through: within a pass the rates event is newer
-  // data, not a stale one.
-  let body;
-  if (Array.isArray(raw.links)) {
-    body = { seq: raw.seq, polled_at: raw.polled_at, rates_at: raw.rates_at, links: raw.links, diff: raw.diff };
-  } else if (raw.links && typeof raw.links === "object" && Array.isArray(raw.links.links)) {
-    body = {
-      seq: raw.seq != null ? raw.seq : raw.links.seq,
-      polled_at: raw.polled_at || raw.links.polled_at,
-      rates_at: raw.rates_at,
-      links: raw.links.links,
-      diff: raw.diff,
-    };
-  } else {
-    return;
-  }
-  if (body.seq != null && state.seq >= 0 && body.seq < state.seq) return;
-  if (body.seq != null) state.seq = body.seq;
+function applyLinksBody(raw) {
+  // The data half — the two event shapes normalized (a topology event
+  // carries links as the /links body and diff as the /diff body; a
+  // rates event carries links as the array directly, and both share
+  // the pass's seq), the sequence rule that lets same-seq events
+  // through and refuses older ones, and what the page would hold — is
+  // applyBody in util.js, the same code the property check runs. The
+  // screen half is the rest of this function.
+  const r = applyBody(state.seq, raw, state.diff);
+  if (!r.applied) return;
+  const body = r.body;
   const first = !state.links;
+  state.seq = r.seq;
   state.links = body;
   if (body.diff) state.diff = body.diff;
   if (first) renderStructure();
@@ -838,14 +814,12 @@ function startStream() {
   es.addEventListener("open", () => setStream("live"));
   es.addEventListener("error", () => setStream("lost"));
   es.addEventListener("topology", (ev) => {
-    try { applyLinksBody(JSON.parse(ev.data), "topology"); } catch { /* one bad event must not kill the page */ }
+    try { applyLinksBody(JSON.parse(ev.data)); } catch { /* one bad event must not kill the page */ }
   });
   es.addEventListener("rates", (ev) => {
-    try {
-      const body = JSON.parse(ev.data);
-      // A rates event carries links, not diff; keep the diff we have.
-      applyLinksBody({ ...body, diff: body.links == null ? undefined : state.diff }, "rates");
-    } catch { /* ditto */ }
+    // A rates event carries links, not diff; applyBody keeps the diff
+    // the page already has when the body carries none.
+    try { applyLinksBody(JSON.parse(ev.data)); } catch { /* ditto */ }
   });
 }
 
