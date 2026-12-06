@@ -28,7 +28,7 @@
 
 import {
   linkKey, bundleKey, bundleLinks, applyBody, edgeDisplay, linkState, sparkSeries, sparkPath,
-  fmtBits, fmtPct, heatLabel, relativeClass, dirMark, deviceProblem, fmtTime,
+  fmtBits, fmtPct, heatLabel, relativeClass, relativeMovingClass, dirMark, deviceProblem, fmtTime,
   fabricLayout,
 } from "../poc/web/util.js";
 
@@ -91,14 +91,25 @@ try {
   eq(relativeClass(3e-6, 1e-6, 1e-4), "h1", "relativeClass low mover");
   eq(relativeClass(1e-4, 1e-6, 1e-4), "h4", "relativeClass busiest");
   eq(relativeClass(1, 0, 5), null, "relativeClass refuses min <= 0");
+  // The middle steps and the raise belong to sets of several Links,
+  // which the one-Link model never visits; these literals pin them so
+  // a mutation campaign's edits there are caught here too (seed 11
+  // survivors :91 and :160). t = 0.7 of a 10x range is the high step;
+  // the quietest mover of a 100x range is raised off the not-moving
+  // color to h1.
+  eq(relativeClass(5.0119e-5, 1e-5, 1e-4), "h3", "relativeClass high mover of a 10x range");
+  eq(relativeMovingClass(1e-6, 1e-6, 1e-4), "h1", "relativeMovingClass raises the quietest mover off h0");
+  // applyBody's own refusal: the model pre-filters seq, so the page's
+  // real rejection path is pinned here (seed 11 survivor :217).
+  eq(applyBody(3, { seq: 2, links: [] }, null).applied, false, "applyBody refuses an older event itself");
   eq(relativeClass(-1, 1, 5), null, "relativeClass refuses value <= 0");
   eq(relativeClass(1, 5, 2), null, "relativeClass refuses max < min");
   // The direction word on the label: both ways, the both-movers case
   // that returns past the 2x rule, and the idle null.
-  eq(dirMark(2000, 1000), "both", "dirMark symmetric movers");
-  eq(dirMark(3000, 1000), "ab", "dirMark both movers past 2x, ab hotter");
-  eq(dirMark(1000, 3000), "ba", "dirMark both movers past 2x, ba hotter");
-  eq(dirMark(2000, 500), "ab", "dirMark one mover");
+  eq(dirMark(12000, 6000), "both", "dirMark symmetric movers");
+  eq(dirMark(20000, 6000), "ab", "dirMark both movers past 2x, ab hotter");
+  eq(dirMark(6000, 20000), "ba", "dirMark both movers past 2x, ba hotter");
+  eq(dirMark(12000, 500), "ab", "dirMark one mover");
   eq(dirMark(0, 0), null, "dirMark idle");
   // applyBody's topology fallback: the seq can ride on the inner body.
   const tb = applyBody(-1, { links: { links: [], seq: 3 } }, null);
@@ -156,10 +167,10 @@ const B = { device: "spine1", name: "Ethernet0" };
 const KEY = linkKey({ a: A, b: B });
 
 // The world's rate values: null (no counters yet), idle and both sides
-// of the moving floor (999 / 1000 b/s), and the utilization boundaries
+// of the moving floor (4999 / 5000 b/s), and the utilization boundaries
 // of the absolute ramp on a 1e11 bps port (0.05, 0.25, 0.6, 0.9, 1.0).
-const HI = [null, 0, 999, 1000, 5e9, 2.5e10, 6e10, 9e10, 1e11];
-const LO = [null, 0, 999, 1000];
+const HI = [null, 0, 4999, 5000, 5e9, 2.5e10, 6e10, 9e10, 1e11];
+const LO = [null, 0, 4999, 5000];
 const SPEED = 1e11;
 
 // The API-shaped body of the Link, with the utilization the
@@ -180,7 +191,7 @@ const fromDiff = (body) => (body == null ? null : { down: (body.discrepancies ||
 // ---- The spec. Written in the model's own words, with its own
 // numbers, independent of the code under test.
 
-const FLOOR = 1000; // the moving floor, b/s (project.md: 1 kb/s)
+const FLOOR = 5000; // the moving floor, b/s (5 kb/s; util.js MOVING_FLOOR_BPS)
 const rampSpec = (u) => (u == null ? null : u < 0.05 ? "h0" : u < 0.25 ? "h1" : u < 0.6 ? "h2" : u < 0.9 ? "h3" : "h4");
 // The guard, in words: an event is applied when its seq is newer than
 // the page's, equal to it (within a pass the rates event is newer

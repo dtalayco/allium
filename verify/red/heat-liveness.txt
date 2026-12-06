@@ -1,8 +1,8 @@
 # made by 100x verify mutate
 # command: node verify/kind-filter.mjs liveness
-# defect: poc/web/util.js:12 word: "h0" becomes "h2"
+# defect: poc/web/util.js:91 word: "h3" becomes "h2"
 # exit: 1
-# digest: ccdb66c4d8a4adc8
-FAIL  heat-liveness. a planted defect made the check fail at poc/web/util.js:12: word: "h0" becomes "h2" (exit 1)
+# digest: 3c4f243c8f61d6db
+FAIL  heat-liveness. a planted defect made the check fail at poc/web/util.js:91: word: "h3" becomes "h2" (exit 1)
 kind-filter: the checker produced no report:
-check.mjs: a whole-result test failed: heatLabel h0: got "no data", want "quiet"
+check.mjs: a whole-result test failed: relativeClass high mover of a 10x range: got "h2", want "h3"

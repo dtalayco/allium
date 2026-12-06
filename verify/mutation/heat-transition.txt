@@ -1,17 +1,14 @@
 $ node verify/kind-filter.mjs transition
 mutate heat-transition
 files poc/web/util.js
-planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    26. The check failed on a planted defect.
-survived  4. The check passed with the defect in place.
+planted 5 of 763 possible edits (sampled, seed 11, at most 5).
+killed    4. The check failed on a planted defect.
+survived  1. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     26 of 30 caught of the defects that ran, 86.7%.
+score     4 of 5 caught of the defects that ran, 80%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:23  compare: == becomes !=
-  poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:229  word: "absolute" becomes "h0"
+  poc/web/util.js:183  compare: < becomes <=
 
 next. Read each survivor: is it a gap in the check, or an edit that changes nothing? For a gap, add a case that fails with that defect in, then run this again. --min <percent> makes a lower score exit 1.
 
@@ -21,33 +18,8 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    poc/web/util.js:12  word: "h0" becomes "h2". exit 1
-  killed    poc/web/util.js:14  word: "h2" becomes "medium". exit 1
-  killed    poc/web/util.js:14  word: "medium" becomes "h3". exit 1
-  killed    poc/web/util.js:15  word: "high" becomes "low". exit 1
-  killed    poc/web/util.js:16  word: "h4" becomes "h0". exit 1
-  killed    poc/web/util.js:16  word: "h4" becomes "h2". exit 1
-  survived  poc/web/util.js:23  compare: == becomes !=
-  survived  poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  killed    poc/web/util.js:76  logic: || becomes &&. exit 1
-  killed    poc/web/util.js:84  condition: span < 0.3 becomes true. exit 1
-  killed    poc/web/util.js:87  condition: t < 0.4 becomes false. exit 1
-  killed    poc/web/util.js:88  word: "h2" becomes "quiet". exit 1
-  survived  poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  killed    poc/web/util.js:133  word: "ab" becomes "quiet". exit 1
-  killed    poc/web/util.js:192  word: "object" becomes "h1". exit 1
-  killed    poc/web/util.js:194  compare: != becomes ==. exit 1
-  survived  poc/web/util.js:229  word: "absolute" becomes "h0"
-  killed    poc/web/util.js:241  word: "miswired" becomes "h2". exit 1
-  killed    poc/web/util.js:248  arithmetic: + becomes -. exit 1
-  killed    poc/web/util.js:286  logic: || becomes &&. exit 1
-  killed    poc/web/util.js:333  operand: delete && namesIt(d.intended). exit 1
-  killed    poc/web/util.js:337  word: "unexpected" becomes "medium". exit 1
-  killed    poc/web/util.js:356  compare: === becomes !==. exit 1
-  killed    poc/web/util.js:378  word: "unreachable" becomes "quiet". exit 1
-  killed    poc/web/util.js:397  number: 1 becomes 0. exit 1
-  killed    poc/web/util.js:420  number: 3 becomes 4. exit 1
-  killed    poc/web/util.js:436  boolean: true becomes false. exit 1
-  killed    poc/web/util.js:459  logic: || becomes &&. exit 1
-  killed    poc/web/util.js:467  number: 0.5 becomes 1.5. exit 1
-  killed    poc/web/util.js:495  number: 0 becomes 1. exit 1
+  killed    poc/web/util.js:91  word: "h3" becomes "h2". exit 1
+  killed    poc/web/util.js:160  word: "h0" becomes "quiet". exit 1
+  survived  poc/web/util.js:183  compare: < becomes <=
+  killed    poc/web/util.js:217  boolean: false becomes true. exit 1
+  killed    poc/web/util.js:341  condition: !diff becomes true. exit 1

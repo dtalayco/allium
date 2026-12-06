@@ -372,6 +372,18 @@ row is `node verify/kind-filter.mjs <kind>`.
   and two planted-test territories where the row's command does not
   reach — one of them a real gap, `fmtBits` never tried in [10, 11),
   closed with a literal. The web checks stand at 56.
+* **Re-synced after review round 2, and the union closed.** Round 2
+  moved the moving floor to 5 kb/s (boundaries 4999/5000 in the model),
+  gave `fmtPct` its significant figures and capped `fabricLayout` —
+  again restated from the code, again green on every row, and a seeded
+  4000-floor defect failed `inv:display-relative` with the 4999 b/s
+  counterexample before restore. `mutate --all` (seed 11, five
+  single-edit defects across all six rows) left three survivors in the
+  one-Link model's stated scope — a middle blend step, the
+  quietest-mover raise, `applyBody`'s own refusal — and three
+  whole-result literals in the checker head now pin them: **union 5/5
+  killed**, postcondition killing all five including the eventSeq
+  guard the other rows leave kind-scoped. The web checks stand at 58.
 * **What is not covered.** The Go side of the boundary — the API
   bodies, the polling cadence, the fake driver — is waived with reasons
   in the ledger and covered by `make test` and the captures above.

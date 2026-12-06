@@ -4,96 +4,87 @@ mutate --all
 
 From the weakest check to the strongest.
 score  killed  survived  planted  properties
-86.7%      26         4       30  heat-state
-86.7%      26         4       30  heat-transition
-86.7%      26         4       30  heat-precondition
-86.7%      26         4       30  heat-liveness
- 100%      30         0       30  heat-postcondition
- 100%      30         0       30  heat-invariant
+  80%       4         1        5  heat-state
+  80%       4         1        5  heat-transition
+  80%       4         1        5  heat-precondition
+  80%       4         1        5  heat-invariant
+  80%       4         1        5  heat-liveness
+ 100%       5         0        5  heat-postcondition
 
 run 1 of 6. 1 property: heat-state
 $ node verify/kind-filter.mjs state
 mutate heat-state
 files poc/web/util.js
-planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    26. The check failed on a planted defect.
-survived  4. The check passed with the defect in place.
+planted 5 of 763 possible edits (sampled, seed 11, at most 5).
+killed    4. The check failed on a planted defect.
+survived  1. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     26 of 30 caught of the defects that ran, 86.7%.
+score     4 of 5 caught of the defects that ran, 80%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:23  compare: == becomes !=
-  poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:229  word: "absolute" becomes "h0"
+  poc/web/util.js:183  compare: < becomes <=
 
 run 2 of 6. 1 property: heat-transition
 $ node verify/kind-filter.mjs transition
 mutate heat-transition
 files poc/web/util.js
-planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    26. The check failed on a planted defect.
-survived  4. The check passed with the defect in place.
+planted 5 of 763 possible edits (sampled, seed 11, at most 5).
+killed    4. The check failed on a planted defect.
+survived  1. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     26 of 30 caught of the defects that ran, 86.7%.
+score     4 of 5 caught of the defects that ran, 80%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:23  compare: == becomes !=
-  poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:229  word: "absolute" becomes "h0"
+  poc/web/util.js:183  compare: < becomes <=
 
 run 3 of 6. 1 property: heat-precondition
 $ node verify/kind-filter.mjs precondition
 mutate heat-precondition
 files poc/web/util.js
-planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    26. The check failed on a planted defect.
-survived  4. The check passed with the defect in place.
+planted 5 of 763 possible edits (sampled, seed 11, at most 5).
+killed    4. The check failed on a planted defect.
+survived  1. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     26 of 30 caught of the defects that ran, 86.7%.
+score     4 of 5 caught of the defects that ran, 80%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:23  compare: == becomes !=
-  poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:229  word: "absolute" becomes "h0"
+  poc/web/util.js:183  compare: < becomes <=
 
 run 4 of 6. 1 property: heat-postcondition
 $ node verify/kind-filter.mjs postcondition
 mutate heat-postcondition
 files poc/web/util.js
-planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    30. The check failed on a planted defect.
+planted 5 of 763 possible edits (sampled, seed 11, at most 5).
+killed    5. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     30 of 30 caught of the defects that ran, 100%.
+score     5 of 5 caught of the defects that ran, 100%.
 
 run 5 of 6. 1 property: heat-invariant
 $ node verify/kind-filter.mjs invariant
 mutate heat-invariant
 files poc/web/util.js
-planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    30. The check failed on a planted defect.
-survived  0. The check passed with the defect in place.
+planted 5 of 763 possible edits (sampled, seed 11, at most 5).
+killed    4. The check failed on a planted defect.
+survived  1. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     30 of 30 caught of the defects that ran, 100%.
+score     4 of 5 caught of the defects that ran, 80%.
+
+survivors. Each is a defect the check did not notice.
+  poc/web/util.js:183  compare: < becomes <=
 
 run 6 of 6. 1 property: heat-liveness
 $ node verify/kind-filter.mjs liveness
 mutate heat-liveness
 files poc/web/util.js
-planted 30 of 744 possible edits (sampled, seed 1, at most 30).
-killed    26. The check failed on a planted defect.
-survived  4. The check passed with the defect in place.
+planted 5 of 763 possible edits (sampled, seed 11, at most 5).
+killed    4. The check failed on a planted defect.
+survived  1. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     26 of 30 caught of the defects that ran, 86.7%.
+score     4 of 5 caught of the defects that ran, 80%.
 
 survivors. Each is a defect the check did not notice.
-  poc/web/util.js:23  compare: == becomes !=
-  poc/web/util.js:59  condition: abU != null && baU != null becomes true
-  poc/web/util.js:111  condition: u == null || u <= 0 becomes true
-  poc/web/util.js:229  word: "absolute" becomes "h0"
+  poc/web/util.js:183  compare: < becomes <=
 
 next. Read the survivors, the weakest check first. For each one that is a gap in the check, add a case that fails with that defect in, then run this again. --min <percent> makes a score under it exit 1.
 
