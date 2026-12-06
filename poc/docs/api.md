@@ -56,7 +56,8 @@ network and publishes the API at `http://localhost:8080`.
 * An Interface is `{"device": "leaf1", "name": "Ethernet0"}`.
 * A Link is `{"a": <Interface>, "b": <Interface>}`, with `a` before `b`
   in (device, name) order.
-* Every successful response has the pass it is from:
+* Every successful response has the pass it is from, except
+  `/attachments`, which serves the static Intended topology:
 
   | Field | Meaning |
   |---|---|
@@ -484,6 +485,33 @@ A healthy network has `{}` and `[]` for all three:
 {"seq": 12, "polled_at": "...", "intended": true,
  "errors": {}, "inconsistencies": [], "discrepancies": []}
 ```
+
+## `GET /api/v1/attachments`
+
+Where the fabric's hosts are wired. A host is in the Intended topology
+but is not Managed: it runs no LLDP, so it is never discovered and has
+no counters. This endpoint reports each host and the switch Interface
+it is wired to, straight from the Intended topology.
+
+```json
+{
+  "attachments": [
+    {"device": "host1", "via": {"device": "leaf1", "name": "Ethernet8"}},
+    {"device": "host2", "via": {"device": "leaf2", "name": "Ethernet8"}}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `attachments` | One per host in the Intended topology, sorted by host then Interface |
+| `device` | The host's name |
+| `via` | The switch and Interface the host is wired to |
+
+This is Intent, not discovery: it never changes at runtime, carries no
+rates, and is not gated on a poll pass. With no Intended topology it
+returns `{"attachments": []}`. It exists so a UI can draw the hosts a
+fabric serves without inventing wiring the API does not back.
 
 ## Not yet
 
