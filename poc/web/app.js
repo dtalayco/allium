@@ -14,6 +14,10 @@ import {
 const API = "api/v1"; // same origin, the controller serves both
 const $ = (id) => document.getElementById(id);
 
+// cssVar reads a token from the stylesheet, so the canvas styles and
+// the CSS cannot drift into two sources of truth for one color.
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
 // The bundle view draws two or more parallel Links between the same
 // Devices as one edge: one line per device pair on the map, and each
 // member's own rate in the detail panel, where an ECMP imbalance is
@@ -33,11 +37,13 @@ const state = {
   seq: -1,          // last topology pass shown
   links: null,      // latest links body
   diff: null,       // latest diff body
-  devices: null,    // latest /devices inventory (for the status bar)
+  devices: null,    // latest /devices inventory (fetched once; nodes take their bad state from the diff, which is fresh per pass)
   attachments: [],  // /attachments: host connections, from the Intended topology
   selected: null,   // {kind:"link"|"device", key}
   stream: "waiting",
   scale: "relative", // "relative" (log, tracks the fabric) or "absolute" (fraction of port speed)
+  passError: null,  // the last pass failed: the map dims to no data until a good pass lands
+  devPanelAt: 0,    // when the open device panel last fetched, so events do not storm it
 };
 
 let cy = null;
@@ -222,8 +228,8 @@ function baseStyle() {
         color: "#8FA3BF",
       },
     },
-    { selector: "node.bad", style: { "border-color": "#E04839", "border-width": 3 } },
-    { selector: "node.sel", style: { "border-color": "#D4A72C", "border-width": 3 } },
+    { selector: "node.bad", style: { "border-color": cssVar("--bad"), "border-width": 3 } },
+    { selector: "node.sel", style: { "border-color": cssVar("--accent"), "border-width": 3 } },
     {
       selector: "edge",
       style: {
@@ -258,13 +264,19 @@ function baseStyle() {
         "target-arrow-shape": "none",
       },
     },
-    { selector: "edge.sel", style: { width: (el) => (el.data("bundle") ? 6.5 : 5) } },
     ...heatSteps.map((s) => ({
       selector: "edge." + s.cls,
       style: {
         width: (el) => 2 + Number(s.cls.slice(1)) * 1.1 + (el.data("bundle") ? 1.5 : 0),
       },
     })),
+    // The selection rule comes after the heat rules: Cytoscape applies
+    // same-specificity rules in order, and a sel width listed before
+    // the heat classes was overridden — the selected edge looked like
+    // every other edge (review round 1). The color marker is gold and
+    // set inline by refreshHeats, because an inline style beats the
+    // stylesheet.
+    { selector: "edge.sel", style: { width: (el) => (el.data("bundle") ? 8 : 6.5) } },
   ];
 }
 
@@ -300,6 +312,8 @@ const dirSuffix = (e, l) => {
 function refreshHeats() {
   if (!cy || !state.links) return;
   const units = unitsOf(state.links.links);
+  const BAD = cssVar("--bad");
+  const SEL = cssVar("--accent");
   // The edges hold the unit they were drawn with, but rates arrive on
   // every event without a structural change: rebind each edge to the
   // unit it is now, so the map shows the latest pass, not a snapshot.
@@ -319,18 +333,23 @@ function refreshHeats() {
     // ramp, the absolute ramp and the rule that a ghost carries no
     // numbers all live there, so the screen cannot disagree with the
     // check about what the map shows.
-    const d = edgeDisplay(state.scale, units, state.diff, e.id());
+    const base = edgeDisplay(state.scale, units, state.diff, e.id());
+    // A failed pass dims the map to no data: the last pass is not
+    // current, and the banner says what failed. A ghost keeps its
+    // red — it is the diff's statement, not a claim about rates.
+    const d = state.passError && !base.ghost ? { ...base, cls: null, labelBps: null } : base;
     const ghost = e.data("ghost");
     const wrong = d.ghost || d.wrong;
-    const color = wrong
-      ? getComputedStyle(document.documentElement).getPropertyValue("--bad").trim()
-      : heatColor(d.cls);
+    const isSel = state.selected && state.selected.kind === "link" && state.selected.key === e.id();
+    // The selection reads at a glance: gold, the same accent as a
+    // selected node. The inline color wins over the stylesheet's
+    // sel rule, so the marker lives here.
+    const color = wrong ? BAD : isSel ? SEL : heatColor(d.cls);
     if (wrong) e.addClass("bad");
     else if (d.oneSided) e.addClass("one-sided");
     e.style("line-color", color);
     if (d.cls) e.addClass(d.cls);
     const rank = d.cls ? Number(d.cls.slice(1)) : -1;
-    const isSel = state.selected && state.selected.kind === "link" && state.selected.key === e.id();
     // A ghost edge is labeled with what is wrong with it. A real edge
     // is labeled with the bit rate of the direction that set its heat,
     // plus the direction: "both" when both directions move within 2x
@@ -347,9 +366,11 @@ function refreshHeats() {
   });
   cy.nodes().forEach((n) => {
     n.removeClass("bad sel");
-    const inv = deviceByName(n.id());
+    // The node's bad state comes from the diff's errors, which are
+    // fresh on every pass: /devices is fetched once at load, and a
+    // device that recovered after the load must not stay red.
     const errored = state.diff && state.diff.errors && state.diff.errors[n.id()] != null;
-    if ((inv && !inv.reachable) || errored) n.addClass("bad");
+    if (errored) n.addClass("bad");
   });
   if (state.selected) refreshSelectedMarker();
   updateStatus();
@@ -363,12 +384,6 @@ function refreshSelectedMarker() {
   cy.$(sel.kind === "link" ? "edge" : "node")
     .filter((el) => (sel.kind === "link" ? el.id() : el.data("id")) === sel.key)
     .addClass("sel");
-}
-
-function deviceByName(name) {
-  const body = state.devices || state.diff;
-  if (!body) return null;
-  return (body.devices || []).find((d) => d.name === name) || null;
 }
 
 // ---- header and status -------------------------------------------
@@ -580,6 +595,10 @@ function renderDevicePanel(name) {
       </div>`;
     return;
   }
+  // The event redraws this panel at most every few seconds; the
+  // stamp goes before the fetch so concurrent events do not stack
+  // requests.
+  state.devPanelAt = Date.now();
   fetch(API + "/devices/" + encodeURIComponent(name))
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((d) => {
@@ -709,15 +728,25 @@ function drawSparks() {
 // ---- event stream ---------------------------------------------------
 
 function applyLinksBody(raw) {
-  // The data half — the two event shapes normalized (a topology event
-  // carries links as the /links body and diff as the /diff body; a
-  // rates event carries links as the array directly, and both share
-  // the pass's seq), the sequence rule that lets same-seq events
-  // through and refuses older ones, and what the page would hold — is
-  // applyBody in util.js, the same code the property check runs. The
-  // screen half is the rest of this function.
+  // A failed pass arrives as a topology event carrying only an error:
+  // there are no links to apply. The map must not sit under a LIVE
+  // badge with the last pass frozen as if it were current, so the
+  // banner says what failed and the edges dim to no data until a good
+  // pass lands.
+  if (raw && raw.error != null && !raw.links) {
+    state.passError = String(raw.error);
+    renderBanner();
+    if (cy) refreshHeats();
+    return;
+  }
+  // The data half — the two event shapes normalized, the sequence
+  // rule, what the page would hold — is applyBody in util.js, the
+  // same code the property check runs; the screen half is the rest of
+  // this function.
   const r = applyBody(state.seq, raw, state.diff);
   if (!r.applied) return;
+  state.passError = null;
+  renderBanner();
   const body = r.body;
   const first = !state.links;
   state.seq = r.seq;
@@ -744,9 +773,17 @@ function applyLinksBody(raw) {
     else refreshHeats();
   }
   updateHeader(body, body.rates_at != null);
-  if (state.selected && state.selected.kind === "link") {
-    const l = state.links.links.find((x) => linkKey(x) === state.selected.key);
-    if (l) renderLinkPanel(state.selected.key);
+  // Redraw whatever panel is open, so its numbers stay as live as the
+  // map's: a single Link, a bundle (its key is a device pair and
+  // never matches a linkKey — renderLinkPanel resolves both, and says
+  // LINK MOVED when the unit is gone), or a Device, which refetches
+  // at most every few seconds so the stream cannot storm it.
+  if (state.selected) {
+    if (state.selected.kind === "link") {
+      renderLinkPanel(state.selected.key);
+    } else if (state.selected.kind === "device" && Date.now() - state.devPanelAt > 3000) {
+      renderDevicePanel(state.selected.key);
+    }
   }
 }
 
@@ -779,7 +816,9 @@ function displayHeatClass(heat) {
     const [lo, hi] = heatBounds(unitsOf(state.links.links));
     return heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS
       ? relativeMovingClass(heat.value, lo, hi)
-      : "h0";
+      : heat.value != null
+        ? "h0"
+        : null;
   }
   return heat.cls;
 }
@@ -795,23 +834,52 @@ function toggleScale() {
   }
 }
 
+// renderBanner is the one writer of the banner, so no state change
+// can erase a message that is still true: a failed pass outranks a
+// lost stream, which outranks the first-load wait. A reconnect to a
+// still-failed pass must not present a healthy page over a dimmed
+// map (review round 1, F7 live probe).
+function renderBanner() {
+  const el = $("banner");
+  let msg = null;
+  if (state.passError) {
+    msg =
+      "last pass failed: " + state.passError +
+      " — the map shows no data until the next pass";
+  } else if (state.stream === "lost") {
+    msg = "event stream lost: reconnecting, the map will catch up";
+  } else if (state.stream !== "live" && !state.links) {
+    msg = "no passes yet: the controller is still reading the network";
+  }
+  if (msg) {
+    el.hidden = false;
+    el.textContent = msg;
+  } else {
+    el.hidden = true;
+  }
+}
+
 function setStream(s) {
   state.stream = s;
   const el = $("stream");
   el.textContent = s === "live" ? "LIVE" : s === "lost" ? "STREAM LOST" : "WAITING";
   el.className = s === "live" ? "live" : "lost";
-  if (s === "lost") {
-    $("banner").hidden = false;
-    $("banner").textContent = "event stream lost: reconnecting, the map will catch up";
-  } else {
-    $("banner").hidden = true;
-  }
+  renderBanner();
 }
 
 function startStream() {
   setStream("waiting");
   es = new EventSource(API + "/events");
-  es.addEventListener("open", () => setStream("live"));
+  es.addEventListener("open", () => {
+    // The controller's pass counter lives in memory and restarts at 1
+    // on every boot, so after a reconnect the page must not refuse the
+    // new boot's events as "older". Drop the guard: the first event
+    // after a reconnect is always applied and re-seats the counter.
+    // The map keeps the last data until then, and the next rates
+    // event (about a second) overwrites it.
+    state.seq = -1;
+    setStream("live");
+  });
   es.addEventListener("error", () => setStream("lost"));
   es.addEventListener("topology", (ev) => {
     try { applyLinksBody(JSON.parse(ev.data)); } catch { /* one bad event must not kill the page */ }
@@ -842,14 +910,20 @@ async function firstPaint() {
     if (linkBody.seq != null) state.seq = linkBody.seq;
     renderStructure();
     updateHeader(linkBody, linkBody.rates_at != null);
-  } else {
-    $("banner").hidden = false;
-    $("banner").textContent = "no passes yet: the controller is still reading the network";
   }
+  renderBanner();
   updateStatus();
   updateScaleUI();
   $("scale-toggle").addEventListener("click", toggleScale);
   startStream();
 }
 
-firstPaint();
+// The one external dependency is a pinned CDN file. If it did not
+// load, say so instead of showing a blank page (review round 1).
+if (typeof cytoscape === "undefined") {
+  $("banner").hidden = false;
+  $("banner").textContent =
+    "the graph library did not load: this page needs the pinned CDN file (jsdelivr, cytoscape 3.33.1) — check the network and reload";
+} else {
+  firstPaint();
+}

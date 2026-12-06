@@ -16,7 +16,10 @@
   --h3: #e07b39;        /* high   <90% */
   --h4: #e04839;        /* hot    90%+ */
   --nodata: #33415c;    /* no data yet */
-  --bad: #e04839;
+  /* Broken is off the ramp: in a network tool red means down, and the
+     ramp's top is red for busy — the two must never share a hue
+     (review round 1). Magenta reads as alarm without being heat. */
+  --bad: #e0559e;
   --ok: #4ade80;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
