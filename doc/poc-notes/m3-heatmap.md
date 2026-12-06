@@ -383,6 +383,12 @@ recorded here rather than in the model's table:
   is API-backed and only visible when that Link is selected, but
   `valueBps` should be null when `value` is null. The model mirrors
   the behavior exactly, so the fix will need a `100x verify sync`.
+* **Host attachment links show no activity** (owner, after M3 merged):
+  hosts run no LLDP, so their links are never discovered and the
+  attachments carry no rates — the first and last hop of every flow
+  stays cold on the map. The owner's direction: use the counters on the
+  switch interfaces facing the hosts, so the hosts themselves never
+  need querying. Filed as #53.
 
 ## Appendix: captured bodies (ask 6)
 
