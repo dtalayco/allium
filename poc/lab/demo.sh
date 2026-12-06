@@ -67,7 +67,8 @@ fi
 echo "first pass: $links_n links"
 
 # capture saves the /links and /diff bodies under the label and prints
-# what is moving (over 1 kb/s in either direction) and what is wrong.
+# what is moving (over 5 kb/s in either direction — the map's moving
+# floor, MOVING_FLOOR_BPS in web/util.js) and what is wrong.
 capture() {
 	local label=$1
 	curl -s "$api/links" >"$out/links-$label.json"
@@ -82,10 +83,10 @@ for l in links:
     for d in (l.get("a_to_b"), l.get("b_to_a")):
         s = (d or {}).get("sent") or {}
         best = max(best, s.get("bps") or 0)
-    if best >= 1000:
+    if best >= 5000:
         a, b = l["a"], l["b"]
         moving.append(f"{a['device']}:{a['name']}<->{b['device']}:{b['name']} {best/1000:.0f} kb/s")
-print("  moving: " + (", ".join(moving) if moving else "quiet (under 1 kb/s everywhere)"))
+print("  moving: " + (", ".join(moving) if moving else "quiet (under 5 kb/s everywhere)"))
 errors = list((diff.get("errors") or {}).keys()) if isinstance(diff.get("errors"), dict) else []
 for k in errors:
     print(f"  errors:   {k} unreachable")

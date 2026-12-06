@@ -102,8 +102,13 @@ const SPAN_PIN = 0.3;
 // it the fabric is at its LLDP/BGP background and a relative scale
 // would rank noise: with nothing above the floor the scale has no
 // bounds and every Link reads quiet, which is the honest picture.
-// It matches the "moving" threshold demo.sh reports.
-export const MOVING_FLOOR_BPS = 1000;
+// 5 kb/s, not 1: the lab's measured idle background peaks at 958 b/s
+// across all 12 uplink ends (review round 2, F5), and one more BGP
+// neighbor would push 1 kb/s over — a lone Link at 1.05 kb/s would
+// then be the whole moving set and read busiest, the opposite of
+// "the rest of the fabric stays still". It matches the "moving"
+// threshold demo.sh reports.
+export const MOVING_FLOOR_BPS = 5000;
 
 // heatBounds returns [min, max] sent utilization over every direction
 // that is moving (at or above MOVING_FLOOR_BPS), or [null, null] when
@@ -418,7 +423,13 @@ export function fmtBits(bps) {
 // not clamped: the map never invents a number the API did not give.
 export function fmtPct(u) {
   if (u == null) return "—";
-  return (u * 100).toFixed(1) + "%";
+  const p = u * 100;
+  // A small real utilization must not flatten to "0.0%" — the same
+  // promise fmtBits keeps for rates (review round 2, F6). Below
+  // 0.05% the number gets two significant figures: 8.3e-6 reads
+  // "0.00083%", not zero. Zero stays zero: it is zero.
+  if (p > 0 && p < 0.05) return p.toPrecision(2) + "%";
+  return p.toFixed(1) + "%";
 }
 
 // fmtTime renders an RFC 3339 time as local wall time, "10:00:03.214",
@@ -457,9 +468,15 @@ export function fabricLayout(devices, attachments, w, h) {
   for (const d of hosts) row[d] = 2;
   const pos = {};
   const padX = Math.max(64, w * 0.055);
+  // The drawing is capped and centered: on an ultrawide stage the
+  // rows spread past 2300 px and the edges become long, thin,
+  // low-contrast lines that lose the chosen look (review round 2,
+  // F10). Beyond the cap the rows stay compact in the middle.
+  const usable = Math.min(w - 2 * padX, 1400);
+  const x0 = (w - usable) / 2;
   const yForRow = (r) => h * (r === 0 ? 0.24 : r === 1 ? 0.54 : 0.84);
   const spread = (list, y) => list.forEach((d, i) => {
-    pos[d] = { x: padX + (w - 2 * padX) * (i + 0.5) / list.length, y };
+    pos[d] = { x: x0 + usable * (i + 0.5) / list.length, y };
   });
   spread(names.filter((d) => row[d] === 0), yForRow(0));
   spread(names.filter((d) => row[d] === 1), yForRow(1));
@@ -477,7 +494,7 @@ export function fabricLayout(devices, attachments, w, h) {
     const list = perLeaf[leaf];
     const cx = pos[leaf]
       ? pos[leaf].x
-      : padX + (w - 2 * padX) * (li + 0.5) / leafNames.length;
+      : x0 + usable * (li + 0.5) / leafNames.length;
     list.forEach((host, i) => {
       pos[host] = { x: cx + (i - (list.length - 1) / 2) * 56, y: hostY };
     });

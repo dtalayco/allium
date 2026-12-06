@@ -27,7 +27,9 @@ function check(name, fn) {
 check("known pair: utilization of 958400 bps on 100 Gb/s", () => {
   const u = 958400 / 100e9; // 9.584e-6
   assert.equal(u, 9.584e-6);
-  assert.equal(fmtPct(u), "0.0%");
+  // The planted case's percentage is the small-real-rate case: it
+  // reads "0.00096%", never "0.0%" (review round 2, F6).
+  assert.equal(fmtPct(u), "0.00096%");
 });
 
 check("known pair: color class for 9.584e-6 is h0 (quiet)", () => {
@@ -253,9 +255,9 @@ check("dirMark: one direction moving -> its direction", () => {
 });
 
 check("dirMark: nothing over the moving floor -> null", () => {
-  assert.equal(dirMark(999, 999), null);
+  assert.equal(dirMark(4999, 4999), null);
   assert.equal(dirMark(null, null), null);
-  assert.equal(dirMark(1000, 1), "ab", "the floor itself counts as moving");
+  assert.equal(dirMark(5000, 1), "ab", "the floor itself counts as moving");
 });
 
 check("relative: quietest h0, busiest h4, mid of a 100x range h2", () => {
@@ -312,16 +314,16 @@ check("relative: nulls and zeros give no class", () => {
 
 check("heatBounds over a body: min and max of moving sent utilizations", () => {
   const body = [
-    link, // a_to_b 958400 bps, b_to_a 1200 bps: both move
+    link, // a_to_b 958400 bps moves; b_to_a 1200 bps is under the 5 kb/s floor
     { a: link.b, b: link.a, a_to_b: { sent: { bps: 1000000, utilization: 1e-4 } }, b_to_a: null },
     { a: link.a, b: link.b, a_to_b: null, b_to_a: { sent: { utilization: null } } },
   ];
-  assert.deepEqual(heatBounds(body), [1.2e-8, 1e-4]);
+  assert.deepEqual(heatBounds(body), [9.584e-6, 1e-4]);
   assert.deepEqual(heatBounds([]), [null, null]);
 });
 
 check("heatBounds: below the floor a Link is not moving", () => {
-  // Background-level traffic, under the 1 kb/s floor: no bounds, so the
+  // Background-level traffic, under the 5 kb/s floor: no bounds, so the
   // relative scale has nothing to rank and the fabric reads quiet.
   const quiet = [
     { a: link.a, b: link.b, a_to_b: { sent: { bps: 500, utilization: 0.5 } }, b_to_a: { sent: { bps: 120, utilization: 0.2 } } },
@@ -329,7 +331,7 @@ check("heatBounds: below the floor a Link is not moving", () => {
   assert.deepEqual(heatBounds(quiet), [null, null]);
   // At the floor exactly it counts.
   const busy = [
-    { a: link.a, b: link.b, a_to_b: { sent: { bps: 1000, utilization: 0.5 } }, b_to_a: null },
+    { a: link.a, b: link.b, a_to_b: { sent: { bps: 5000, utilization: 0.5 } }, b_to_a: null },
   ];
   assert.deepEqual(heatBounds(busy), [0.5, 0.5]);
 });
@@ -351,6 +353,16 @@ check("fmtBits keeps the small-but-real and the large", () => {
 check("fmtPct shows a number over 100%, not a clamp", () => {
   assert.equal(fmtPct(1.05), "105.0%");
   assert.equal(fmtPct(null), "—");
+});
+
+check("fmtPct never flattens a small real rate to zero", () => {
+  // The lab's ping path: 850 kb/s on a 100 Gb/s port is 0.00083%.
+  // Below 0.05% the number gets two significant figures (review
+  // round 2, F6); zero stays zero.
+  assert.equal(fmtPct(8.3e-6), "0.00083%");
+  assert.equal(fmtPct(0.0004), "0.040%");
+  assert.equal(fmtPct(0), "0.0%");
+  assert.equal(fmtPct(0.0005), "0.1%");
 });
 
 // --- the sparkline math -----------------------------------------------
@@ -414,6 +426,24 @@ check("fabricLayout: each row spreads left to right by name", () => {
   const p = fabricLayout(fab.devices, fab.attachments, fab.w, fab.h);
   assert.ok(p.spine1.x < p.spine2.x);
   assert.ok(p.leaf1.x < p.leaf2.x && p.leaf2.x < p.leaf3.x && p.leaf3.x < p.leaf4.x);
+});
+
+check("fabricLayout: an ultrawide stage caps and centers the drawing", () => {
+  // Review round 2, F10: past 1400 px of usable width the rows stop
+  // spreading — the map stays a chosen picture, centered, instead of
+  // thin low-contrast lines across 3440 px.
+  const p = fabricLayout(fab.devices, fab.attachments, 3440, 900);
+  const span = p.leaf4.x - p.leaf1.x;
+  assert.ok(span <= 1400, `leaf span ${span} exceeds the cap`);
+  const mid = (p.leaf1.x + p.leaf4.x) / 2;
+  assert.ok(Math.abs(mid - 1720) < 1, `drawing center ${mid} is not the stage center`);
+  // Under the cap nothing changes: the fixture's 1200 px stage keeps
+  // its even, symmetric spread inside the padding.
+  const q = fabricLayout(fab.devices, fab.attachments, fab.w, fab.h);
+  const pad = Math.max(64, fab.w * 0.055);
+  assert.ok(
+    Math.abs((q.leaf1.x - pad) - (fab.w - pad - q.leaf4.x)) < 0.01,
+    "under the cap the row spread stays symmetric in the padding");
 });
 
 check("fabricLayout: a host sits directly below its leaf", () => {

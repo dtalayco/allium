@@ -118,9 +118,9 @@ function elementsFromLinks() {
     });
   }
   // Intended Links the diff says are not discovered (down, missing,
-  // miswired) are drawn as ghosts: red dashed, no rates, from the
-  // discrepancy's intended ends. The map keeps the whole Intended
-  // picture, which is the point of the flap demo.
+  // miswired) are drawn as ghosts: magenta dashed, off the heat ramp,
+  // no rates, from the discrepancy's intended ends. The map keeps the
+  // whole Intended picture, which is the point of the flap demo.
   const have = new Set(edges.map((e) => e.data.id));
   for (const g of ghostLinks(state.diff)) {
     const key = linkKey(g);
@@ -177,7 +177,15 @@ function renderStructure() {
       maxZoom: 3,
     });
     cy.on("tap", "node", (ev) => selectDevice(ev.target.data("id")));
-    cy.on("tap", "edge", (ev) => selectLink(ev.target.data("id")));
+    cy.on("tap", "edge", (ev) => {
+      const e = ev.target;
+      // A host wire is Intent wiring, not a Link: its key is in
+      // neither /links nor the ghosts, so it opens the host's panel
+      // (and marks the host) instead of the Link panel's "moved"
+      // fallback (review round 2, F2).
+      if (e.data("attachment")) return selectDevice(e.data("source"));
+      selectLink(e.data("id"));
+    });
     cy.on("tap", (ev) => { if (ev.target === cy) select(null); });
     new ResizeObserver(() => cy.resize()).observe($("stage"));
     cy.add(els);
@@ -229,7 +237,7 @@ function baseStyle() {
       },
     },
     { selector: "node.bad", style: { "border-color": cssVar("--bad"), "border-width": 3 } },
-    { selector: "node.sel", style: { "border-color": cssVar("--accent"), "border-width": 3 } },
+    { selector: "node.sel", style: { "border-color": cssVar("--sel"), "border-width": 3 } },
     {
       selector: "edge",
       style: {
@@ -273,9 +281,9 @@ function baseStyle() {
     // The selection rule comes after the heat rules: Cytoscape applies
     // same-specificity rules in order, and a sel width listed before
     // the heat classes was overridden — the selected edge looked like
-    // every other edge (review round 1). The color marker is gold and
-    // set inline by refreshHeats, because an inline style beats the
-    // stylesheet.
+    // every other edge (review round 1). The color marker (--sel,
+    // off the ramp) is set inline by refreshHeats, because an inline
+    // style beats the stylesheet.
     { selector: "edge.sel", style: { width: (el) => (el.data("bundle") ? 8 : 6.5) } },
   ];
 }
@@ -313,7 +321,7 @@ function refreshHeats() {
   if (!cy || !state.links) return;
   const units = unitsOf(state.links.links);
   const BAD = cssVar("--bad");
-  const SEL = cssVar("--accent");
+  const SEL = cssVar("--sel");
   // The edges hold the unit they were drawn with, but rates arrive on
   // every event without a structural change: rebind each edge to the
   // unit it is now, so the map shows the latest pass, not a snapshot.
@@ -341,9 +349,11 @@ function refreshHeats() {
     const ghost = e.data("ghost");
     const wrong = d.ghost || d.wrong;
     const isSel = state.selected && state.selected.kind === "link" && state.selected.key === e.id();
-    // The selection reads at a glance: gold, the same accent as a
-    // selected node. The inline color wins over the stylesheet's
-    // sel rule, so the marker lives here.
+    // The selection reads at a glance: the --sel white, the same marker
+    // as a selected node, and deliberately off the heat ramp — the
+    // selected Link keeps its own color story, never a ramp color
+    // (review round 2, F1). The inline color wins over the
+    // stylesheet's sel rule, so the marker lives here.
     const color = wrong ? BAD : isSel ? SEL : heatColor(d.cls);
     if (wrong) e.addClass("bad");
     else if (d.oneSided) e.addClass("one-sided");
@@ -456,7 +466,7 @@ function directionRow(dir, cls) {
     <span class="val"><b>${sent ? fmtBits(sent.bps) : "—"}</b>
       <span class="u">${u == null ? "" : fmtPct(u)}</span></span>
     <div class="bar"><i class="${u == null ? "nodata" : heatClass(u)}" style="width:${pct}%"></i></div>
-    ${sent ? `<span class="path">${fmtPct(u)} of ${u == null ? "unknown speed" : "port speed"} ·
+    ${sent ? `<span class="path">${u == null ? "speed unpolled" : "of port speed"} ·
       ${sent.pps != null ? Math.round(sent.pps) + " pps" : "—"}</span>`
       : `<span class="path">no sent data</span>`}
   </div>`;
@@ -588,10 +598,12 @@ function renderDevicePanel(name) {
       </div>`).join("")}
       <div class="detail-note">
         <span class="badge">INTENT</span>
-        <br>Hosts do not run LLDP, so Allium neither discovers them
-        nor measures traffic on them. The wiring comes from the
-        Intended topology (<code>/api/v1/attachments</code>); no
-        numbers are drawn for a host.
+        <br>Hosts do not run LLDP and carry no counters of their
+        own, so Allium neither discovers them nor measures the hosts.
+        The switch port they plug into is a polled Interface — the
+        map does not color host wires from that counter yet (carried
+        forward as issue #53). The wiring comes from the Intended
+        topology (<code>/api/v1/attachments</code>).
       </div>`;
     return;
   }
@@ -796,15 +808,25 @@ function applyLinksBody(raw) {
 // color, so the moving set colors from "quietest" (h1) to "busiest"
 // (h4).
 function updateScaleUI() {
-  $("scale-toggle").textContent =
-    state.scale === "relative" ? "scale · relative" : "scale · absolute";
+  // The segmented control marks the live scale; the legend labels the
+  // ends only — where a middle step falls depends on the range between
+  // the quietest and the busiest Link moving right now (review round
+  // 2, F7: the crowded middle labels went, and "not moving" carries
+  // the floor in its tooltip).
+  for (const b of $("scale-toggle").querySelectorAll("button[data-scale]")) {
+    b.classList.toggle("on", b.dataset.scale === state.scale);
+  }
   const spans = $("legend-labels").children;
   const labels = state.scale === "relative"
-    ? ["not moving", "quietest", "·", "·", "busiest", "no data"]
-    : ["<5%", "<25%", "<60%", "<90%", "90%+", "no data"];
+    ? ["not moving", "", "", "", "busiest", "no data"]
+    : ["<5%", "", "", "", "90%+", "no data"];
   labels.forEach((t, i) => {
     spans[i].textContent = t;
-    spans[i].title = t === "·" ? "falls where the live range puts it" : "";
+    if (state.scale === "relative" && i === 0) {
+      spans[i].title = "measured, under the moving floor (5 kb/s)";
+    } else if (i !== 0) {
+      spans[i].title = "";
+    }
   });
 }
 
@@ -914,7 +936,13 @@ async function firstPaint() {
   renderBanner();
   updateStatus();
   updateScaleUI();
-  $("scale-toggle").addEventListener("click", toggleScale);
+  // A click on the already-active segment does nothing; the other
+  // segment (or the gaps between) toggles.
+  $("scale-toggle").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-scale]");
+    if (b && b.dataset.scale === state.scale) return;
+    toggleScale();
+  });
   startStream();
 }
 
