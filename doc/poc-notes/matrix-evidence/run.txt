@@ -1,4 +1,7 @@
 == controller on :8080
+== the lab's shape: the host-facing ports each scene leaf needs
+==   leaf1: 2 host-facing ports
+==   leaf2: 2 host-facing ports
 == pre-cleaning: leftovers through the controller, orphans printed
 == scene A: two VLANs at once, one per leaf
 == create matred on leaf1 (gateway 10.1.100.1/24, VLAN allocated)
@@ -31,6 +34,7 @@
   routed-gw-blue         host7    10.2.100.1       pass     0%
   vlan-to-vlan           host1    10.2.100.3       pass     0%
   routed-v6-lab          host5    fd00:0:4:1::2    pass     0%
+  member-no-v6           host1    fd00:0:4:1::2    fail     100%
 == host5 keeps its lab addressing (10.3.1.2): not a member
 == host7 keeps its lab addressing (10.4.1.2): not a member
 == evidence appended to /Users/dtalayco/work/allium-poc1/poc/lab/../../doc/poc-notes/matrix-evidence/dumps.txt
@@ -73,11 +77,11 @@ restored
   to-gw-pink             host1    10.1.100.1       pass     0%
   to-gw-green            host2    10.1.150.1       pass     0%
 == evidence appended to /Users/dtalayco/work/allium-poc1/poc/lab/../../doc/poc-notes/matrix-evidence/dumps.txt
-== 19 cells measured, 0 not fully answered — a failure is data for the note, not a stopped run
+== 20 cells measured, 1 not fully answered — a failure is data for the note, not a stopped run
 no recorded 'in': nothing to restore
 no recorded 'in': nothing to restore
 no recorded 'in': nothing to restore
 restored
 restored
   baseline verified: no VLAN keys, hosts on the lab addressing, ping answers
-== PASS: the matrix ran, every cell answered at 0% loss, and the lab is verified at baseline
+== MEASURED: the matrix ran; 1 cell(s) did not answer at 0% — the note records why
