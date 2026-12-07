@@ -630,9 +630,10 @@ A non-browser client sends no `Origin` and is unaffected.
 ### `GET /api/v1/virtual-networks/{name}`
 
 One network: as in the list, plus `plan` (the plan waiting for
-apply, or `null`), `results` (the last apply's per-step results: each
-`step`, `ok`, and `error` when it failed), `apply_error`,
-`verify_error`, and `updated_at`.
+apply, or `null`), `pending_delete` (the waiting plan is the delete),
+`results` (the last apply's per-step results: each `step`, `ok`, and
+`error` when it failed), `apply_error`, `verify_error`, and
+`updated_at`. An oversized create body is 413.
 
 ### `POST /api/v1/virtual-networks/{name}/apply`
 
@@ -664,6 +665,11 @@ The delete plan, in the reverse of the create's order: gateway off,
 members out, VLAN gone, and the addresses the create took put back.
 The network stays in the list, pending its apply, until that apply
 lands.
+
+A network whose apply never reached the switch has nothing on it, so
+its delete is a plan of zero steps whose apply only drops it from the
+list — no switch write for state that never stood. `pending_delete`
+on the network says the waiting plan is the delete.
 
 ## Not yet
 

@@ -488,3 +488,67 @@ func TestVNetWriteGuards(t *testing.T) {
 		t.Errorf("the guarded requests stored %d networks", len(list.VirtualNetworks))
 	}
 }
+
+// TestVNetDeleteNeverApplied: a network whose apply never reached
+// the switch has nothing on it (review round 2, F5): its delete is a
+// plan of zero steps whose apply only drops it from the list — no
+// switch write for state that never stood.
+func TestVNetDeleteNeverApplied(t *testing.T) {
+	vn := newVNetNet(t)
+	srv := vn.server(t)
+	resp := postJSON(t, srv, "/api/v1/virtual-networks", createBlue{Name: "red", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}})
+	wantStatus(t, resp, http.StatusCreated)
+
+	resp = deleteJSON(t, srv, "/api/v1/virtual-networks/red")
+	wantStatus(t, resp, http.StatusOK)
+	var del api.VNetDeleteResponse
+	_ = json.NewDecoder(resp.Body).Decode(&del)
+	if len(del.Plan.Steps) != 0 {
+		t.Errorf("the delete plan carries %d steps, want zero: the switch holds nothing", len(del.Plan.Steps))
+	}
+
+	// The apply drops it: removed, and the list is empty. The port
+	// never lost an address, so none comes back.
+	resp = postJSON(t, srv, "/api/v1/virtual-networks/red/apply", nil)
+	wantStatus(t, resp, http.StatusOK)
+	var applied api.VNetApplyResponse
+	_ = json.NewDecoder(resp.Body).Decode(&applied)
+	if !applied.Removed {
+		t.Error("applying the zero-step delete did not remove the network")
+	}
+	list := decode[api.VNetListResponse](t, mustGet(t, srv, "/api/v1/virtual-networks"))
+	if len(list.VirtualNetworks) != 0 {
+		t.Errorf("the list still holds %d networks", len(list.VirtualNetworks))
+	}
+
+	// A network that did reach the switch keeps the full plan.
+	resp = postJSON(t, srv, "/api/v1/virtual-networks", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}, Gateway: "10.1.100.1/24"})
+	wantStatus(t, resp, http.StatusCreated)
+	resp = postJSON(t, srv, "/api/v1/virtual-networks/blue/apply", nil)
+	wantStatus(t, resp, http.StatusOK)
+	resp = deleteJSON(t, srv, "/api/v1/virtual-networks/blue")
+	wantStatus(t, resp, http.StatusOK)
+	_ = json.NewDecoder(resp.Body).Decode(&del)
+	if len(del.Plan.Steps) == 0 {
+		t.Error("an applied network's delete carries no steps, want the full reverse plan")
+	}
+}
+
+// TestVNetCreateOversizedBody: a body past the cap is 413, not a
+// generic 400 (review round 2, F9).
+func TestVNetCreateOversizedBody(t *testing.T) {
+	vn := newVNetNet(t)
+	srv := vn.server(t)
+	body := `{"name":"` + strings.Repeat("x", 70<<10) + `"}`
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/virtual-networks", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	wantStatus(t, resp, http.StatusRequestEntityTooLarge)
+}

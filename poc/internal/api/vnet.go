@@ -11,6 +11,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -81,6 +82,12 @@ type VNetResponse struct {
 	// Plan is the plan waiting for apply: the create's before its
 	// apply, the delete's before its apply. Null when nothing waits.
 	Plan *vnet.Plan `json:"plan"`
+
+	// PendingDelete says the waiting plan is the delete: applying it
+	// removes the network. A network whose apply never reached the
+	// switch gets a plan of zero steps — there is nothing on it to
+	// take down (review round 2, F5).
+	PendingDelete bool `json:"pending_delete"`
 
 	// Results is the last apply that reached the switch's per-step
 	// results. Null before the first.
@@ -169,6 +176,7 @@ func vnetResponse(e vnet.Entry) VNetResponse {
 		Status:         e.Status,
 		Diffs:          nonNil(e.Diffs),
 		Plan:           e.Pending,
+		PendingDelete:  e.PendingDelete,
 		Results:        apiResults(e.Results),
 		ApplyErr:       e.ApplyErr,
 		VerifyError:    e.VerifyErr,
@@ -198,6 +206,12 @@ func (s *Server) vnetCreate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var req createVNetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// An oversized body is its own code (review round 2, F9).
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			s.writeError(w, http.StatusRequestEntityTooLarge, "request body exceeds 64 KiB")
+			return
+		}
 		s.writeError(w, http.StatusBadRequest, "request body: "+err.Error())
 		return
 	}
@@ -284,7 +298,19 @@ func (s *Server) vnetDelete(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusConflict, "a delete is already pending for "+name+"; apply it to remove the network")
 		return
 	}
-	plan := vnet.DeletePlan(e.VN)
+	// A network whose apply never reached the switch has nothing on
+	// it (review round 2, F5, reopening round 1's F7): its delete is
+	// a plan of zero steps whose apply only drops it from the store.
+	// A full delete plan for state that never landed would spend
+	// switch writes — HSETs for addresses that were never removed,
+	// DELs for keys that never stood — and the image's vlanmgrd is
+	// touchy about deletes of state that never landed (the milestone
+	// note). Once any step of an apply landed, the delete is the
+	// full plan: the switch holds part of the network.
+	plan := vnet.Plan{VN: e.VN.Name, Device: e.VN.Device, Steps: []vnet.Step{}}
+	if len(e.Results) > 0 {
+		plan = vnet.DeletePlan(e.VN)
+	}
 	e.Pending = &plan
 	e.PendingDelete = true
 	e.UpdatedAt = time.Now()
@@ -386,6 +412,17 @@ func (s *Server) verifyVNet(ctx context.Context) {
 	for _, e := range s.vnet.List() {
 		if ctx.Err() != nil {
 			return
+		}
+		if e.Applying {
+			// An apply is writing this network right now (review
+			// round 2, F1): a partial observation is the plan
+			// landing one step at a time, not a hand change.
+			// Verifying it mid-apply made every apply log a false
+			// "drifted" — the milestone's own drift-honesty
+			// promise. The status holds from the last
+			// verification that could, and the apply handler's own
+			// verification reports the truth when the writes stop.
+			continue
 		}
 		s.verifyEntry(e)
 	}
