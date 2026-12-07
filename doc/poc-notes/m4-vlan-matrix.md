@@ -144,6 +144,28 @@ measured: it advertises, from two leaves, at 0% loss — the script's
 both-facts reporting (not a member, and routed reach) stays as it
 is.
 
+## The fail path, demonstrated
+
+A matrix that has never printed FAIL is a matrix nobody has seen
+fail. `vn-matrix.sh --control` adds one cell aimed at 10.9.99.1, an
+address no route in the lab reaches, and the run shows the fail path
+end to end:
+
+```
+== the control cell: an address nothing routes to
+  CELL                 FROM     TO               RESULT LOSS
+  control-no-route     host5    10.9.99.1        fail   100%
+== 16 cells measured, 1 failed — a failure is data for the note, not a stopped run
+  baseline verified: no VLAN keys, host1 -> host2 answers
+== MEASURED: the matrix ran; 1 cell(s) did not answer — the note records why
+```
+
+The exit code is still zero: the cell was measured, the run went on,
+the hosts and networks came back, and the lab verified at baseline.
+A FAIL row is the script doing its job — the note records why a cell
+did not answer, and the run's promise (the lab back at baseline)
+does not depend on any cell answering.
+
 ## Running it
 
 ```sh

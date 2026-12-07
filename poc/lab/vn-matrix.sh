@@ -42,11 +42,25 @@
 # this model — the v6 cells are named, not pinged.
 #
 # Environment: as for topo-up.sh, plus ALLIUM_API_PORT for the API.
+#
+#   ./vn-matrix.sh --control
+#       Adds one control cell to an address no route reaches
+#       (10.9.99.1): the FAIL it records is the proof that a failing
+#       cell is measured, not stubbed, and that the run goes on and
+#       still restores. The note's fail-path section shows the run.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lab-env.sh
 . "$here/lab-env.sh"
+
+control=0
+for arg in "$@"; do
+	case "$arg" in
+	--control) control=1 ;;
+	*) echo "unknown argument: $arg" >&2; exit 1 ;;
+	esac
+done
 
 api_port=${ALLIUM_API_PORT:-8080}
 base="http://127.0.0.1:$api_port/api/v1"
@@ -277,6 +291,14 @@ cell same-sw-to-lab host1 10.1.2.2
 cell same-sw-lab-to-member host2 "$white1"
 cell to-gw-white host1 10.1.200.1
 cell routed-member-white host5 "$white1"
+
+if [ "$control" = 1 ]; then
+	# The fail-path proof: 10.9.99.1 is no route's destination, so
+	# this cell must record FAIL — and the run must go on, restore,
+	# and verify the baseline exactly as a passing run does.
+	say "the control cell: an address nothing routes to"
+	cell control-no-route host5 10.9.99.1
+fi
 
 say "$measured cells measured, $failures failed — a failure is data for the note, not a stopped run"
 
