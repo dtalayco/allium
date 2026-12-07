@@ -162,14 +162,3 @@ func (s *Store) UpdateVerify(name string, status Status, diffs []Diff, verifyErr
 		e.VerifyErr = verifyErr
 	}
 }
-
-// cmpName compares two names, for List's order.
-func cmpName(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
-}

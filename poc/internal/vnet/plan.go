@@ -18,6 +18,9 @@ import (
 // StepKind names what one step does on the switch.
 type StepKind string
 
+// The step kinds, in the order a create plan emits them (take the
+// ports' addresses, build the VLAN, add the members, give it the
+// gateway) and a delete plan reverses them.
 const (
 	StepRemoveAddress  StepKind = "remove-address"
 	StepCreateVLAN     StepKind = "create-vlan"

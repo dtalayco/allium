@@ -27,19 +27,19 @@ type Observed struct {
 type Status string
 
 const (
-	// StatusPending: never applied; the switch holds nothing.
+	// StatusPending is never applied; the switch holds nothing.
 	StatusPending Status = "pending"
-	// StatusApplied: the switch holds exactly the intent, and the
-	// running config has taken every member up.
+	// StatusApplied is a whole match: the switch holds exactly the
+	// intent, and the running config has taken every member up.
 	StatusApplied Status = "applied"
-	// StatusPartiallyApplied: the last apply stopped partway and the
-	// switch holds exactly the prefix of the plan that landed.
+	// StatusPartiallyApplied is a stopped apply whose remainder is
+	// exactly the prefix of the plan that landed.
 	StatusPartiallyApplied Status = "partially-applied"
-	// StatusDrifted: the last apply landed whole, but the switch now
-	// differs from the intent — someone changed it by hand.
+	// StatusDrifted is a whole apply that later changed by hand: the
+	// switch now differs from the intent.
 	StatusDrifted Status = "drifted"
-	// StatusFailed: the last apply failed and the switch is in
-	// neither the whole nor the prefix state.
+	// StatusFailed is a stopped apply whose leftover is neither the
+	// whole nor the prefix state.
 	StatusFailed Status = "failed"
 )
 

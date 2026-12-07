@@ -87,7 +87,7 @@ var methods = []method{
 		}
 		return nil
 	}},
-	{"VirtualNetworkState", func(t *testing.T, ctx context.Context, d driver.Driver) error {
+	{"VirtualNetworkState", func(_ *testing.T, ctx context.Context, d driver.Driver) error {
 		_, err := d.VirtualNetworkState(ctx, 4094)
 		return err
 	}},
