@@ -55,12 +55,17 @@ type Driver interface {
 	// Interface name. Each sample's Time is when it was read.
 	Counters(ctx context.Context) (map[string]model.Counters, error)
 
+	// VirtualNetworkState returns what the Device reports about one
+	// VLAN: the CONFIG_DB keys it holds, and the members its running
+	// config has taken up (issue #47).
+	VirtualNetworkState(ctx context.Context, vid int) (vnet.Observed, error)
+
 	// Apply writes the plan's steps to the Device in the order given
 	// and reports one result per step attempted. It stops at the
 	// first failure: the steps after it are not attempted and carry
 	// no result. M4 does not roll back (issue #46); the results say
 	// what landed. A step for another Device fails that step.
-	Apply(ctx context.Context, steps []vnet.Step) ([]StepResult, error)
+	Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResult, error)
 
 	// Close releases any resources the Driver holds. After Close,
 	// other methods (except Device) return an error wrapping
@@ -73,14 +78,6 @@ var ErrUnreachable = errors.New("device unreachable")
 
 // ErrClosed reports a call on a Driver after Close.
 var ErrClosed = errors.New("driver closed")
-
-// StepResult is what a Device reported for one plan step: OK when the
-// step landed, Err when it failed and the Driver stopped there.
-type StepResult struct {
-	Step vnet.Step
-	OK   bool
-	Err  error
-}
 
 // Interface is an Interface as a Driver reports it: its name on the
 // Device, and its state apart from counters.

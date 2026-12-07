@@ -495,3 +495,41 @@ func (n *Network) applyStep(s vnet.Step) error {
 	}
 	return nil
 }
+
+// observed reads one VLAN out of the CONFIG_DB emulation, sorted the
+// way the Driver contract sorts lists.
+func (n *Network) observed(vid int) vnet.Observed {
+	prefix := "VLAN_MEMBER|Vlan" + strconv.Itoa(vid) + "|"
+	gwPrefix := "VLAN_INTERFACE|Vlan" + strconv.Itoa(vid) + "|"
+	ob := vnet.Observed{}
+	if _, ok := n.config[vlanKey(vid)]; ok {
+		ob.VLANExists = true
+	}
+	for k, fields := range n.config {
+		switch {
+		case strings.HasPrefix(k, prefix):
+			if fields["tagging_mode"] != "untagged" {
+				continue
+			}
+			if m, ok := parseIface(strings.TrimPrefix(k, prefix)); ok {
+				ob.Members = append(ob.Members, m)
+				ob.Propagated = append(ob.Propagated, m)
+			}
+		case strings.HasPrefix(k, gwPrefix):
+			ob.Gateway = strings.TrimPrefix(k, gwPrefix)
+		}
+	}
+	slices.SortFunc(ob.Members, model.InterfaceID.Compare)
+	slices.SortFunc(ob.Propagated, model.InterfaceID.Compare)
+	return ob
+}
+
+// parseIface reads a "device:name" key part back into an
+// InterfaceID.
+func parseIface(s string) (model.InterfaceID, bool) {
+	i := strings.Index(s, ":")
+	if i <= 0 || i == len(s)-1 {
+		return model.InterfaceID{}, false
+	}
+	return model.InterfaceID{Device: model.DeviceID(s[:i]), Name: s[i+1:]}, true
+}

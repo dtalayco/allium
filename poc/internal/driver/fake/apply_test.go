@@ -182,3 +182,41 @@ func TestApplyDeletePutsTheAddressesBack(t *testing.T) {
 		}
 	}
 }
+
+func TestVirtualNetworkStateReadsBackWhatApplyLanded(t *testing.T) {
+	n := applyNetwork(t)
+	d, err := n.Driver("leaf1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vn := scenarioVNFor(t)
+	stored, plan, err := vnet.CreatePlan(vn, nil, n.Cabling(), currentAddresses(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Apply(context.Background(), plan.Steps); err != nil {
+		t.Fatal(err)
+	}
+	ob, err := d.VirtualNetworkState(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ob.VLANExists || ob.Gateway != "10.1.100.1/24" ||
+		len(ob.Members) != 1 || ob.Members[0].Name != "Ethernet8" ||
+		len(ob.Propagated) != 1 {
+		t.Fatalf("read-back = %+v, want the VLAN, its member and gateway", ob)
+	}
+	if _, err := d.Apply(context.Background(), vnet.DeletePlan(stored).Steps); err != nil {
+		t.Fatal(err)
+	}
+	ob, err = d.VirtualNetworkState(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ob.VLANExists || len(ob.Members) != 0 || ob.Gateway != "" {
+		t.Fatalf("after the delete the read-back = %+v, want nothing", ob)
+	}
+	if st, _ := vnet.Verify(stored, ob, nil); st != vnet.StatusPending {
+		t.Fatalf("after the delete the status is %s, want pending", st)
+	}
+}

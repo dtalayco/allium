@@ -117,7 +117,7 @@ func (d *fakeDriver) Counters(ctx context.Context) (map[string]model.Counters, e
 // Apply writes the plan's steps in order and stops at the first
 // failure: the steps after it carry no result. The results say what
 // landed; M4 does not roll back (issue #46).
-func (d *fakeDriver) Apply(ctx context.Context, steps []vnet.Step) ([]driver.StepResult, error) {
+func (d *fakeDriver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("fake device %s: %w", d.id, err)
 	}
@@ -129,23 +129,42 @@ func (d *fakeDriver) Apply(ctx context.Context, steps []vnet.Step) ([]driver.Ste
 	if err := d.net.check(d.id); err != nil {
 		return nil, err
 	}
-	var out []driver.StepResult
+	var out []vnet.StepResult
 	for _, s := range steps {
 		if s.Device != d.id {
-			out = append(out, driver.StepResult{Step: s, Err: fmt.Errorf("fake device %s: the step is for %s", d.id, s.Device)})
+			out = append(out, vnet.StepResult{Step: s, Err: fmt.Errorf("fake device %s: the step is for %s", d.id, s.Device)})
 			break
 		}
 		if d.net.ApplyHook != nil {
 			if err := d.net.ApplyHook(s); err != nil {
-				out = append(out, driver.StepResult{Step: s, Err: err})
+				out = append(out, vnet.StepResult{Step: s, Err: err})
 				break
 			}
 		}
 		if err := d.net.applyStep(s); err != nil {
-			out = append(out, driver.StepResult{Step: s, Err: err})
+			out = append(out, vnet.StepResult{Step: s, Err: err})
 			break
 		}
-		out = append(out, driver.StepResult{Step: s, OK: true})
+		out = append(out, vnet.StepResult{Step: s, OK: true})
 	}
 	return out, nil
+}
+
+// VirtualNetworkState reads the CONFIG_DB emulation the way the
+// SONiC driver reads the switch: the VLAN, its untagged members, its
+// gateway. The fake always propagates: every write it lands, the
+// running config takes up.
+func (d *fakeDriver) VirtualNetworkState(ctx context.Context, vid int) (vnet.Observed, error) {
+	if err := ctx.Err(); err != nil {
+		return vnet.Observed{}, fmt.Errorf("fake device %s: %w", d.id, err)
+	}
+	if d.closed.Load() {
+		return vnet.Observed{}, fmt.Errorf("fake device %s: %w", d.id, driver.ErrClosed)
+	}
+	d.net.mu.Lock()
+	defer d.net.mu.Unlock()
+	if err := d.net.check(d.id); err != nil {
+		return vnet.Observed{}, err
+	}
+	return d.net.observed(vid), nil
 }

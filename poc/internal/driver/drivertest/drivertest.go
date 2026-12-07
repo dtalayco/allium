@@ -60,6 +60,10 @@ var methods = []method{
 		}
 		return err
 	}},
+	{"VirtualNetworkState", func(t *testing.T, ctx context.Context, d driver.Driver) error {
+		_, err := d.VirtualNetworkState(ctx, 4094)
+		return err
+	}},
 	{"Apply", func(t *testing.T, ctx context.Context, d driver.Driver) error {
 		res, err := d.Apply(ctx, nil)
 		if err != nil {

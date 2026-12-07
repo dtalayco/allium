@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/dtalayco/allium/poc/internal/driver"
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/vnet"
 )
@@ -32,7 +31,7 @@ func addressKey(port model.InterfaceID, prefix string) string {
 }
 
 // Apply writes the steps in order, stopping at the first failure.
-func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]driver.StepResult, error) {
+func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResult, error) {
 	const op = "apply"
 	callCtx, cancel, err := d.begin(ctx, op)
 	if err != nil {
@@ -45,17 +44,17 @@ func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]driver.StepRes
 	if _, err := d.client.Do(callCtx, d.dbs.Config, []string{"PING"}); err != nil {
 		return nil, d.fail(ctx, callCtx, op, err)
 	}
-	var out []driver.StepResult
+	var out []vnet.StepResult
 	for _, s := range steps {
 		if s.Device != d.id {
-			out = append(out, driver.StepResult{Step: s, Err: fmt.Errorf("sonic device %s: the step is for %s", d.id, s.Device)})
+			out = append(out, vnet.StepResult{Step: s, Err: fmt.Errorf("sonic device %s: the step is for %s", d.id, s.Device)})
 			break
 		}
 		if err := d.applyStep(callCtx, s); err != nil {
-			out = append(out, driver.StepResult{Step: s, Err: fmt.Errorf("sonic device %s: %s: %w", d.id, s.Kind, err)})
+			out = append(out, vnet.StepResult{Step: s, Err: fmt.Errorf("sonic device %s: %s: %w", d.id, s.Kind, err)})
 			break
 		}
-		out = append(out, driver.StepResult{Step: s, OK: true})
+		out = append(out, vnet.StepResult{Step: s, OK: true})
 	}
 	return out, nil
 }
