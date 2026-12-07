@@ -70,12 +70,15 @@ Clean up with `make topo-down`.
 | M1: Read the network | Done; lessons in `doc/poc-notes/m1-read-the-network.md`. The SONiC Driver lists Interfaces (#7) and LLDP neighbors (#18), discovery builds Links from them (#8), they are compared with the Intended topology from `topology.yml` (#9), and the API serves the result (#10). |
 | M2: Telemetry | Done; lessons in `doc/poc-notes/m2-telemetry.md`. The SONiC Driver reads port counters (#19), the controller polls them per switch and keeps a short history (#29), computes Interface and Link rates (#30), serves them with history (#31), and streams topology and rates as server-sent events (#32). |
 | M3: Heat map | Done; lessons in `doc/poc-notes/m3-heatmap.md`. The controller serves a static heat map at its root: the discovered fabric, every Link colored by live utilization from the event stream, click-through details, and the `traffic.sh` / `flap.sh` / `demo.sh` scripts that make it move. |
-| M4–M5 | Not started. |
+| M4: Virtual Networks | Done; lessons in `doc/poc-notes/m4-virtual-networks.md`. The page creates and deletes VLANs on a leaf: the controller plans the steps, shows the plan before anything is written, applies one step per second, and verifies what landed against the switch on every pass. See [Virtual Networks](#virtual-networks). |
+| M5 | Not started. |
 
 The `allium` binary polls the switches, builds Discovered State,
 compares it with intent and serves it over the API. It also polls
-counters and serves rates, history and an event stream, and serves the
-heat map page at its root (see [Heat map](#heat-map)).
+counters and serves rates, history and an event stream, serves the
+heat map page at its root (see [Heat map](#heat-map)), and — since M4
+— writes Virtual Networks to the switches through the same page (see
+[Virtual Networks](#virtual-networks)).
 
 ## Layout
 
@@ -297,7 +300,14 @@ history per Interface, and Link rates on the event stream every
 curl -N localhost:8080/api/v1/events
 ```
 
-The controller keeps no state across restarts.
+The controller keeps no state across restarts. That has one sharp
+edge worth naming (review round 1, F2): the addresses a create took
+from the member ports live only in that memory, so after a restart a
+delete can restore nothing — the ports stay as the network left them
+— and a fresh create can allocate a VLAN ID the switch still holds.
+Recover a stranded switch the way the milestone note describes
+(`doc/poc-notes/m4-vlan-check.md`: clear the VLAN keys, restart
+vlanmgrd, re-apply the addressing).
 
 To run it elsewhere, `make build` puts `allium` in `bin/`, and
 `allium -h` lists the flags. Any host that can reach the switches'
@@ -308,8 +318,10 @@ Redis ports can run it.
 With the controller running, the heat map is at `http://localhost:8080`
 (the same process serves the API under `/api/v1/`). It is one static
 page embedded in the binary: plain JS, no build step, and one pinned
-CDN library (Cytoscape.js 3.33.1). It is a read-only view: nothing on
-the page changes the network.
+CDN library (Cytoscape.js 3.33.1). The map and the heat are read-only;
+the Virtual Networks panel is the exception — it plans, previews and
+applies writes to the switches (see
+[Virtual Networks](#virtual-networks)).
 
 What it shows:
 
@@ -386,13 +398,47 @@ API's before/during/after, and says where to look.
   single interval jumps between 0 and 2× — rates are computed over a
   window. A stuck read is not marked stale until it times out.
 * **Hosts carry no counters of their own.** A host runs no LLDP and
-  has no counters, so the map shows where it is wired and nothing
-  measured on the host. The switch port the host plugs into is a
-  polled Interface, and the map does not yet color host wires from
-  that end's rate — carried forward as issue #53. The only traffic
-  numbers are the switch ends of Links.
+  has no counters, so no number on the page comes from a host. The
+  host wires do carry heat now (#53): the color is the switch port the
+  host plugs into, ranked in the same moving set as the fabric's
+  Links. A port with no speed reads no data, never quiet.
 * **The color is a display scale.** The relative scale ranks the
   Links moving right now; it is not a utilization measurement and
   changes as the fabric does. The numbers on the map and in the panel
   are always the absolute rates the API reports. Below 5 kb/s a Link
   is at its LLDP/BGP background and is not ranked.
+
+
+## Virtual Networks
+
+The panel's second mode (the NETWORKS button): create a VLAN-backed
+network on one leaf from the map. Pick the member ports by tapping
+their hosts, give the network a name, and the controller answers with
+its own plan — every step it will write, in the order the switch
+enforces. Nothing reaches the switch until you press APPLY, and the
+apply is paced at one step per second (this image drops burst writes).
+Each step reports ok or its error; a stopped apply leaves the plan's
+prefix on the switch and the status says `partially-applied` with the
+differences. DELETE asks for the delete plan — the reverse, including
+the addresses the create took — and applying it removes the network.
+A network whose apply never reached the switch is dropped with a
+zero-step plan: there is nothing on it to take down.
+
+The status is verified against the switch on every poll: `applied`,
+`partially-applied`, `drifted` (changed by hand — never while an
+apply is running), or `failed`. M4 reports drift; it does not repair
+it. The member ports' rates in the detail come from the same counters
+as the wire colors.
+
+Two things to know before you try it on a lab:
+
+* **State is in memory.** A controller restart forgets the networks
+  and the addresses the creates took, so a delete after a restart
+  restores nothing and a new create can allocate a VLAN the switch
+  still holds. The recovery steps are in
+  [Controller](#controller) and `doc/poc-notes/m4-vlan-check.md`.
+* **The integration test carries traffic.** `make vn-traffic` (after
+  `make controller-up`) creates a network, pings host to host through
+  it, and deletes it again, checking the lab is clean after. The
+  scenario the milestone ran is recorded in
+  `doc/poc-notes/m4-api-lab-run.md`.

@@ -50,6 +50,12 @@ topo-down:
 lab-test:
 	./lab/lab-test.sh
 
+# The M4 integration test against the lab: a Virtual Network carries
+# traffic end to end, hosts in and back out (make controller-up first;
+# the run cleans the lab up even when a check fails).
+vn-traffic:
+	./lab/vn-traffic.sh
+
 # Run the controller against the running lab, with its API on
 # http://localhost:8080 (make topo-up first).
 controller-up:

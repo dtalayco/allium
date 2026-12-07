@@ -124,13 +124,19 @@ func (d *Driver) Close() error {
 // begin checks ctx and the Driver's state, then returns a context
 // bounded by the Driver's timeout.
 func (d *Driver) begin(ctx context.Context, op string) (context.Context, context.CancelFunc, error) {
+	return d.beginTimeout(ctx, op, d.timeout)
+}
+
+// beginTimeout is begin with a timeout of its own. Apply uses it: a
+// paced plan's budget is the per-call timeout plus the pacing.
+func (d *Driver) beginTimeout(ctx context.Context, op string, timeout time.Duration) (context.Context, context.CancelFunc, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, fmt.Errorf("sonic device %s: %s: %w", d.id, op, err)
 	}
 	if d.closed.Load() {
 		return nil, nil, fmt.Errorf("sonic device %s: %s: %w", d.id, op, driver.ErrClosed)
 	}
-	callCtx, cancel := context.WithTimeout(ctx, d.timeout)
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	return callCtx, cancel, nil
 }
 

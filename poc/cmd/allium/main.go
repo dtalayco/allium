@@ -39,6 +39,7 @@ import (
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/poller"
 	"github.com/dtalayco/allium/poc/internal/telemetry"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 	"github.com/dtalayco/allium/poc/web"
 )
 
@@ -72,7 +73,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("allium", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print version and exit")
-	listen := fs.String("listen", ":8080", "`address` to serve the API on")
+	// The default binds loopback only (review round 1, F5): the API
+	// is a control path, and a POC on a shared network should not
+	// answer every interface by default. Pass -listen :8080 to serve
+	// the LAN as before.
+	listen := fs.String("listen", "127.0.0.1:8080", "`address` to serve the API on")
 	interval := fs.Duration("poll", poller.DefaultInterval, "topology poll `interval`")
 	counterInterval := fs.Duration("counter-poll", telemetry.DefaultInterval, "counter poll `interval`, per switch")
 	history := fs.Duration("history", telemetry.DefaultHistory, "how much counter `history` to keep per Interface")
@@ -119,6 +124,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		intended = lab.Topology
+	}
+	if fakeNet != nil && lab == nil {
+		// The no-lab demo: the fixture's cabling is the Intended
+		// topology, so Virtual Networks have something to be
+		// validated against.
+		lab = &intent.SonicLab{Topology: fakeNet.Cabling()}
 		intended = lab.Topology
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
@@ -180,7 +192,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *eventRates < *counterInterval {
 		return fmt.Errorf("-event-rates %v is shorter than -counter-poll %v", *eventRates, *counterInterval)
 	}
-	apiSrv := api.New(api.Config{Source: p, Counters: counters, Intended: lab, RatesInterval: *eventRates, Logger: logger})
+	apiSrv := api.New(api.Config{Source: p, Counters: counters, Intended: lab, RatesInterval: *eventRates, Logger: logger,
+		VNet: vnet.NewStore(),
+		Drivers: func(id model.DeviceID) (driver.Driver, bool) {
+			for _, d := range drivers {
+				if d.Device() == id {
+					return d, true
+				}
+			}
+			return nil, false
+		},
+	})
 
 	// The API keeps its /api/v1 paths; everything else serves the
 	// heat map. apiSrv's own mux already answers /api/ with JSON

@@ -11,6 +11,8 @@ import {
   relativeClass, relativeMovingClass, heatBounds, fmtBits, fmtPct,
   sparkSeries, sparkPath, ghostLinks, fabricLayout, bundleLinks,
   unitState, dirMark, eventSeq, applyBody, edgeDisplay, unitId,
+  stepLine, vnetStatusClass, memberDevice,
+  attachmentHeat, attachmentDisplay, foldBounds,
 } from "./util.js";
 
 let n = 0;
@@ -428,6 +430,40 @@ check("fabricLayout: each row spreads left to right by name", () => {
   assert.ok(p.leaf1.x < p.leaf2.x && p.leaf2.x < p.leaf3.x && p.leaf3.x < p.leaf4.x);
 });
 
+check("fabricLayout: phone widths keep two hosts per leaf apart", () => {
+  // Review round 1, F3: the two-host lab at phone widths read
+  // "host32 host54" — the fan ran into the neighbour leaf's hosts
+  // and half of them could not be tapped. The fan now stays inside
+  // its leaf's slot, and drops to two sub-rows when even that
+  // crowds the labels.
+  const devs = ["spine1", "leaf1", "leaf2", "host1", "host2", "host3", "host4"];
+  const att = [1, 2, 3, 4].map((i) => ({
+    device: "host" + i,
+    via: { device: i <= 2 ? "leaf1" : "leaf2", name: "Ethernet" + (8 + i) },
+  }));
+  for (const w of [280, 320, 360, 430]) {
+    const p = fabricLayout(devs, att, w, 640);
+    const hosts = ["host1", "host2", "host3", "host4"].map((h) => p[h]);
+    for (let i = 0; i < hosts.length; i++)
+      for (let j = i + 1; j < hosts.length; j++) {
+        const a = hosts[i], b = hosts[j];
+        const sep = Math.abs(a.x - b.x) >= 40 || Math.abs(a.y - b.y) >= 36;
+        assert.ok(sep, `at ${w}px, host${i + 1} and host${j + 1} overlap: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+      }
+  }
+});
+
+check("fabricLayout: the desktop fan keeps its 56 px spacing", () => {
+  const devs = ["leaf1", "leaf2", "host1", "host2", "host3", "host4"];
+  const att = [1, 2, 3, 4].map((i) => ({
+    device: "host" + i,
+    via: { device: i <= 2 ? "leaf1" : "leaf2", name: "Ethernet" + (8 + i) },
+  }));
+  const p = fabricLayout(devs, att, 1200, 800);
+  assert.ok(Math.abs(p.host2.x - p.host1.x - 56) < 0.01, `fan gap ${p.host2.x - p.host1.x}`);
+  assert.equal(p.host1.y, p.host2.y);
+});
+
 check("fabricLayout: an ultrawide stage caps and centers the drawing", () => {
   // Review round 2, F10: past 1400 px of usable width the rows stop
   // spreading — the map stays a chosen picture, centered, instead of
@@ -595,6 +631,111 @@ check("edgeDisplay: a miswired discovered Link is wrong", () => {
 check("unitId: a bundle keys by device pair, a Link by its Interfaces", () => {
   assert.equal(unitId({ members: [1], key: "leaf1<->spine1" }), "leaf1<->spine1");
   assert.equal(unitId(lnk(null, null, null, null)), pageKey);
+});
+
+// ---- Virtual Networks (M4) -----------------------------------------
+
+check("stepLine: every kind renders the way the controller's preview does", () => {
+  const port = { device: "leaf1", name: "Ethernet8" };
+  assert.equal(stepLine({ kind: "remove-address", device: "leaf1", prefix: "10.1.1.1/24", port }),
+    "leaf1: remove address 10.1.1.1/24 from leaf1:Ethernet8");
+  assert.equal(stepLine({ kind: "create-vlan", device: "leaf1", vlan_id: 100 }),
+    "leaf1: create VLAN 100");
+  assert.equal(stepLine({ kind: "add-member", device: "leaf1", vlan_id: 100, port }),
+    "leaf1: add leaf1:Ethernet8 untagged to VLAN 100");
+  assert.equal(stepLine({ kind: "add-gateway", device: "leaf1", vlan_id: 100, prefix: "10.1.100.1/24" }),
+    "leaf1: give Vlan100 the gateway 10.1.100.1/24");
+  assert.equal(stepLine({ kind: "remove-gateway", device: "leaf1", vlan_id: 100, prefix: "10.1.100.1/24" }),
+    "leaf1: remove gateway 10.1.100.1/24 from Vlan100");
+  assert.equal(stepLine({ kind: "remove-member", device: "leaf1", vlan_id: 100, port }),
+    "leaf1: remove leaf1:Ethernet8 from VLAN 100");
+  assert.equal(stepLine({ kind: "delete-vlan", device: "leaf1", vlan_id: 100 }),
+    "leaf1: delete VLAN 100");
+  assert.equal(stepLine({ kind: "restore-address", device: "leaf1", prefix: "10.1.1.1/24", port }),
+    "leaf1: put address 10.1.1.1/24 back on leaf1:Ethernet8");
+});
+
+check("vnetStatusClass: each status has its class", () => {
+  assert.equal(vnetStatusClass("pending"), "st-pending");
+  assert.equal(vnetStatusClass("applied"), "st-applied");
+  assert.equal(vnetStatusClass("partially-applied"), "st-partial");
+  assert.equal(vnetStatusClass("drifted"), "st-drifted");
+  assert.equal(vnetStatusClass("failed"), "st-failed");
+  assert.equal(vnetStatusClass(undefined), "st-pending");
+});
+
+check("memberDevice: one Device or none", () => {
+  assert.equal(memberDevice([]), null);
+  assert.equal(memberDevice(null), null);
+  assert.equal(memberDevice([{ device: "leaf1", name: "Ethernet8" }]), "leaf1");
+  assert.equal(memberDevice([
+    { device: "leaf1", name: "Ethernet8" },
+    { device: "leaf1", name: "Ethernet12" },
+  ]), "leaf1");
+  assert.equal(memberDevice([
+    { device: "leaf1", name: "Ethernet8" },
+    { device: "leaf2", name: "Ethernet8" },
+  ]), null);
+});
+
+// ---- Attachment wires carry heat (M4, #53) --------------------------
+
+check("attachmentHeat: the busier direction, and no speed means no utilization", () => {
+  const h = attachmentHeat({ in_bps: 1000, out_bps: 9000, speed_bps: 100000 });
+  assert.equal(h.valueBps, 9000);
+  assert.equal(h.value, 9000 / 100000);
+  assert.equal(h.cls, heatClass(9000 / 100000));
+  // Host speeds stay optional: a bit rate without a speed is a rate,
+  // never a share of nothing.
+  const noSpeed = attachmentHeat({ in_bps: 5000, out_bps: 0, speed_bps: 0 });
+  assert.equal(noSpeed.valueBps, 5000);
+  assert.equal(noSpeed.value, null);
+  assert.equal(noSpeed.cls, null);
+  const oneSided = attachmentHeat({ in_bps: null, out_bps: 2000, speed_bps: 40000 });
+  assert.equal(oneSided.valueBps, 2000);
+  assert.equal(oneSided.value, 2000 / 40000);
+  const none = attachmentHeat(null);
+  assert.deepEqual(none, { value: null, valueBps: null, cls: null });
+});
+
+check("attachmentDisplay: the same ranks and words as a fabric Link", () => {
+  // Absolute: the ramp over the utilization.
+  const abs = { in_bps: 0, out_bps: 30000, speed_bps: 100000 }; // 0.3 -> h2
+  assert.equal(attachmentDisplay(abs, "absolute", null, null).cls, "h2");
+  // Relative: a measured quiet wire reads the not-moving color.
+  const quiet = { in_bps: 0, out_bps: 0, speed_bps: 100000 };
+  assert.equal(attachmentDisplay(quiet, "relative", 0.01, 0.1).cls, "h0");
+  // Below the moving floor the wire is not ranked: still h0, not hot.
+  const bg = { in_bps: 0, out_bps: 100, speed_bps: 100000 };
+  assert.equal(attachmentDisplay(bg, "relative", 0.01, 0.1).cls, "h0");
+  // A moving wire ranks in the folded set: at the top, hottest.
+  const top = { in_bps: 0, out_bps: 50000, speed_bps: 100000 };
+  assert.equal(attachmentDisplay(top, "relative", 0.01, 0.1).cls, "h4");
+  // No rates at all is no data, never quiet.
+  assert.equal(attachmentDisplay(null, "relative", 0.01, 0.1).cls, null);
+  assert.equal(attachmentDisplay(null, "absolute", null, null).cls, null);
+});
+
+check("foldBounds: one moving set ranks wires and Links together", () => {
+  assert.deepEqual(foldBounds([0.02, 0.05], [0.001, 0.5]), [0.001, 0.5]);
+  assert.deepEqual(foldBounds([null, null], [null, 0]), [null, null]);
+  assert.deepEqual(foldBounds([0.02, 0.05], []), [0.02, 0.05]);
+  assert.deepEqual(foldBounds(null, [0.3]), [0.3, 0.3]);
+});
+
+check("edgeDisplay: a folded wire moves the fabric's rank", () => {
+  // Two moving Links on different device pairs (a linkKey is the two
+  // ends, so two Links between the same pair are the same key), 2%
+  // and 1% of their ports, both above the moving floor.
+  const l1 = lnk(20000, 0.02, null, null);
+  const l2 = { a: { device: "leaf2", name: "Ethernet0" }, b: { device: "spine2", name: "Ethernet4" }, a_to_b: dir(10000, 0.01), b_to_a: null };
+  const key2 = linkKey(l2);
+  // Alone in the moving set, the quieter Link is the quietest mover:
+  // h0 raised to h1 by the moving rank.
+  assert.equal(edgeDisplay("relative", [l1, l2], null, key2).cls, "h1");
+  // With a wire at 0.1% folded in, the set has spread and the Link
+  // reads its rank in it: log10(0.01/0.001)/log10(0.02/0.001) ~ 0.77.
+  assert.equal(edgeDisplay("relative", [l1, l2], null, key2, [0.001]).cls, "h3");
 });
 
 console.log("\n" + n + " checks passed");

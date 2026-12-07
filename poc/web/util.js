@@ -129,6 +129,22 @@ export function heatBounds(links) {
   return [min, max];
 }
 
+// foldBounds widens a relative scale's bounds with the utilizations of
+// wires outside the /links set — the host attachment wires, colored by
+// their switch port's counters (issue #53) — so one moving set ranks
+// fabric Links and attachment wires together. Callers pass only the
+// utils of moving wires; the floor filter already happened there, as
+// heatBounds applies it inside.
+export function foldBounds(bounds, utils) {
+  let [min, max] = bounds || [null, null];
+  for (const u of utils || []) {
+    if (u == null || u <= 0) continue;
+    if (min == null || u < min) min = u;
+    if (max == null || u > max) max = u;
+  }
+  return [min, max];
+}
+
 // linkKey is the map's identity for a Link, from its two ends. It is
 // the same key the webmesh patch panel uses (device:port pairs, the
 // lower end first), so a flapped Link is findable on the page.
@@ -227,7 +243,7 @@ export function applyBody(pageSeq, raw, prevDiff) {
 // one-sided. This is the map's honesty core: a moving Link ranks low
 // to hot on the relative scale, everything else reads the absolute
 // ramp or the not-moving color, and a ghost carries no rate.
-export function edgeDisplay(scale, units, diff, key) {
+export function edgeDisplay(scale, units, diff, key, extraMoves) {
   // A discovered unit wins: renderStructure only draws a ghost for a
   // key that is not discovered, so a Link a stale diff still names is
   // red through unitState, not a ghost.
@@ -236,7 +252,11 @@ export function edgeDisplay(scale, units, diff, key) {
   if (g) return { ghost: true, cls: null, labelBps: null, wrong: false, oneSided: false };
   if (!u) return { ghost: false, cls: null, labelBps: null, wrong: false, oneSided: false };
   const heat = linkHeat(u);
-  const [lo, hi] = scale === "relative" ? heatBounds(units) : [null, null];
+  // The relative scale ranks one moving set: the fabric's Links and
+  // the attachment wires folded together (extraMoves, issue #53), so
+  // a wire and a Link at the same share of their port read alike.
+  const [lo, hi] =
+    scale === "relative" ? foldBounds(heatBounds(units), extraMoves) : [null, null];
   const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
   // Relative: the moving set ranks low to hot; a Link that is measured
   // and quiet reads the not-moving color, so the map agrees with the
@@ -259,6 +279,46 @@ export function edgeDisplay(scale, units, diff, key) {
     wrong: st === "down" || st === "miswired",
     oneSided: st === "one-sided",
   };
+}
+
+// attachmentHeat reduces one host-facing switch port's rates to what
+// the map draws for its attachment wire (issue #53): the busier
+// direction's utilization and its bit rate, mirroring linkHeat over a
+// Link's two directions. The utilization needs the port's speed, and
+// host speeds stay optional: a port with no speed carries a bit rate
+// but no utilization, and the wire then reads no data on the absolute
+// ramp rather than a share of nothing.
+export function attachmentHeat(rates) {
+  if (!rates) return { value: null, valueBps: null, cls: null };
+  const inB = rates.in_bps == null ? null : rates.in_bps;
+  const outB = rates.out_bps == null ? null : rates.out_bps;
+  let bps = null;
+  if (inB != null && outB != null) bps = Math.max(inB, outB);
+  else if (inB != null) bps = inB;
+  else if (outB != null) bps = outB;
+  const speed = rates.speed_bps;
+  const value = bps != null && speed ? bps / speed : null;
+  return { value, valueBps: bps, cls: heatClass(value) };
+}
+
+// attachmentDisplay colors one host attachment wire on the same ranks
+// and with the same words edgeDisplay applies to a fabric Link:
+// absolute is the ramp over the utilization; relative ranks the moving
+// wires in the fabric's moving set (lo/hi folded over both, issue
+// #53); a measured quiet wire reads the not-moving color; a wire with
+// no rates or no speed reads no data, never quiet.
+export function attachmentDisplay(rates, scale, lo, hi) {
+  const heat = attachmentHeat(rates);
+  const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
+  const cls =
+    scale === "absolute"
+      ? heat.cls
+      : moving
+        ? relativeMovingClass(heat.value, lo, hi)
+        : heat.value != null
+          ? "h0"
+          : null;
+  return { cls, labelBps: heat.valueBps };
 }
 
 export function linkKey(link) {
@@ -479,7 +539,20 @@ export function fabricLayout(devices, attachments, w, h) {
     pos[d] = { x: x0 + usable * (i + 0.5) / list.length, y };
   });
   spread(names.filter((d) => row[d] === 0), yForRow(0));
-  spread(names.filter((d) => row[d] === 1), yForRow(1));
+  // The leaf row staggers when its slots are narrower than a glyph:
+  // at 280–320 px four leaves in one row run their labels together
+  // ("leaf1leaf2leaf3leaf4") and the spines' labels get clipped
+  // (review round 2, F4). Alternating leaves drop 44 px; the hosts
+  // still sit under their own leaf's x.
+  const rowOne = names.filter((d) => row[d] === 1);
+  const rowSlot = usable / Math.max(1, rowOne.length);
+  const leafY = yForRow(1);
+  rowOne.forEach((d, i) => {
+    pos[d] = {
+      x: x0 + usable * (i + 0.5) / rowOne.length,
+      y: leafY + (rowSlot < 56 && i % 2 ? 44 : 0),
+    };
+  });
   // Hosts sit below their leaf; several on one leaf fan out around
   // it. A host whose leaf is not on the map falls back to an even
   // spread across the host row.
@@ -495,8 +568,34 @@ export function fabricLayout(devices, attachments, w, h) {
     const cx = pos[leaf]
       ? pos[leaf].x
       : x0 + usable * (li + 0.5) / leafNames.length;
+    // The fan must stay inside this leaf's slot: at phone widths a
+    // fixed 56 px fan put a neighbour leaf's hosts into these labels,
+    // and the row read "host32 host54" with half of them untappable
+    // (review round 1, F3 — the two-host lab). When one row cannot
+    // space the labels either, the hosts drop to two sub-rows under
+    // their leaf, which the fit brings into view.
+    const slot = usable / leafNames.length;
+    let rows = 1;
+    let gap = Math.min(56, (slot * 0.92) / list.length);
+    // 40 px is the host glyph plus its label's slack: below it the
+    // labels run together; above it one row reads.
+    if (gap < 40) {
+      rows = 2;
+      gap = Math.min(56, (slot * 0.92) / Math.ceil(list.length / 2));
+    }
     list.forEach((host, i) => {
-      pos[host] = { x: cx + (i - (list.length - 1) / 2) * 56, y: hostY };
+      const r = rows === 1 ? 0 : i % 2;
+      const inRow =
+        rows === 1 ? list.length : list.filter((_, j) => j % 2 === r).length;
+      let col = 0;
+      for (let j = 0; j < i; j++) if (rows === 1 || j % 2 === r) col++;
+      pos[host] = {
+        x: cx + (col - (inRow - 1) / 2) * gap,
+        // The sub-row pitch clears the glyph and its label: at 40 px
+        // the first row's labels sat under the second row's glyphs
+        // and read as cut in half (review round 2, F4).
+        y: hostY + r * 56,
+      };
     });
   });
   return pos;
@@ -533,4 +632,59 @@ export function sparkPath(values, width = 236, height = 34) {
       return x.toFixed(1) + "," + y.toFixed(1);
     })
     .join(" ");
+}
+
+// ---- Virtual Networks (M4) -----------------------------------------
+
+// stepLine renders one plan step the way the controller's preview
+// does (internal/vnet's Step.String), so the page and the API show
+// the same words. A port is "device:name"; a step carries at most one
+// of port, prefix and VLAN.
+export function stepLine(step) {
+  const d = step.device;
+  const port = step.port && step.port.device ? step.port.device + ":" + step.port.name : null;
+  switch (step.kind) {
+    case "remove-address":
+      return d + ": remove address " + step.prefix + " from " + port;
+    case "create-vlan":
+      return d + ": create VLAN " + step.vlan_id;
+    case "add-member":
+      return d + ": add " + port + " untagged to VLAN " + step.vlan_id;
+    case "add-gateway":
+      return d + ": give Vlan" + step.vlan_id + " the gateway " + step.prefix;
+    case "remove-gateway":
+      return d + ": remove gateway " + step.prefix + " from Vlan" + step.vlan_id;
+    case "remove-member":
+      return d + ": remove " + port + " from VLAN " + step.vlan_id;
+    case "delete-vlan":
+      return d + ": delete VLAN " + step.vlan_id;
+    case "restore-address":
+      return d + ": put address " + step.prefix + " back on " + port;
+    default:
+      return d + ": " + step.kind + " (unknown step)";
+  }
+}
+
+// vnetStatusClass is the CSS class a Virtual Network's status wears:
+// the palette says where the network stands at a glance.
+export function vnetStatusClass(status) {
+  switch (status) {
+    case "pending": return "st-pending";
+    case "applied": return "st-applied";
+    case "partially-applied": return "st-partial";
+    case "drifted": return "st-drifted";
+    case "failed": return "st-failed";
+    default: return "st-pending";
+  }
+}
+
+// memberDevice returns the one Device all the members sit on, or null
+// when they are spread over Devices or the list is empty: M4 holds a
+// Virtual Network on one Device, so the create form derives the
+// Device from the members it was given.
+export function memberDevice(members) {
+  if (!members || members.length === 0) return null;
+  const d = members[0].device;
+  for (const m of members) if (m.device !== d) return null;
+  return d;
 }
