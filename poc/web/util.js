@@ -534,3 +534,58 @@ export function sparkPath(values, width = 236, height = 34) {
     })
     .join(" ");
 }
+
+// ---- Virtual Networks (M4) -----------------------------------------
+
+// stepLine renders one plan step the way the controller's preview
+// does (internal/vnet's Step.String), so the page and the API show
+// the same words. A port is "device:name"; a step carries at most one
+// of port, prefix and VLAN.
+export function stepLine(step) {
+  const d = step.device;
+  const port = step.port && step.port.device ? step.port.device + ":" + step.port.name : null;
+  switch (step.kind) {
+    case "remove-address":
+      return d + ": remove address " + step.prefix + " from " + port;
+    case "create-vlan":
+      return d + ": create VLAN " + step.vlan_id;
+    case "add-member":
+      return d + ": add " + port + " untagged to VLAN " + step.vlan_id;
+    case "add-gateway":
+      return d + ": give Vlan" + step.vlan_id + " the gateway " + step.prefix;
+    case "remove-gateway":
+      return d + ": remove gateway " + step.prefix + " from Vlan" + step.vlan_id;
+    case "remove-member":
+      return d + ": remove " + port + " from VLAN " + step.vlan_id;
+    case "delete-vlan":
+      return d + ": delete VLAN " + step.vlan_id;
+    case "restore-address":
+      return d + ": put address " + step.prefix + " back on " + port;
+    default:
+      return d + ": " + step.kind + " (unknown step)";
+  }
+}
+
+// vnetStatusClass is the CSS class a Virtual Network's status wears:
+// the palette says where the network stands at a glance.
+export function vnetStatusClass(status) {
+  switch (status) {
+    case "pending": return "st-pending";
+    case "applied": return "st-applied";
+    case "partially-applied": return "st-partial";
+    case "drifted": return "st-drifted";
+    case "failed": return "st-failed";
+    default: return "st-pending";
+  }
+}
+
+// memberDevice returns the one Device all the members sit on, or null
+// when they are spread over Devices or the list is empty: M4 holds a
+// Virtual Network on one Device, so the create form derives the
+// Device from the members it was given.
+export function memberDevice(members) {
+  if (!members || members.length === 0) return null;
+  const d = members[0].device;
+  for (const m of members) if (m.device !== d) return null;
+  return d;
+}

@@ -11,6 +11,7 @@ import {
   relativeClass, relativeMovingClass, heatBounds, fmtBits, fmtPct,
   sparkSeries, sparkPath, ghostLinks, fabricLayout, bundleLinks,
   unitState, dirMark, eventSeq, applyBody, edgeDisplay, unitId,
+  stepLine, vnetStatusClass, memberDevice,
 } from "./util.js";
 
 let n = 0;
@@ -595,6 +596,51 @@ check("edgeDisplay: a miswired discovered Link is wrong", () => {
 check("unitId: a bundle keys by device pair, a Link by its Interfaces", () => {
   assert.equal(unitId({ members: [1], key: "leaf1<->spine1" }), "leaf1<->spine1");
   assert.equal(unitId(lnk(null, null, null, null)), pageKey);
+});
+
+// ---- Virtual Networks (M4) -----------------------------------------
+
+check("stepLine: every kind renders the way the controller's preview does", () => {
+  const port = { device: "leaf1", name: "Ethernet8" };
+  assert.equal(stepLine({ kind: "remove-address", device: "leaf1", prefix: "10.1.1.1/24", port }),
+    "leaf1: remove address 10.1.1.1/24 from leaf1:Ethernet8");
+  assert.equal(stepLine({ kind: "create-vlan", device: "leaf1", vlan_id: 100 }),
+    "leaf1: create VLAN 100");
+  assert.equal(stepLine({ kind: "add-member", device: "leaf1", vlan_id: 100, port }),
+    "leaf1: add leaf1:Ethernet8 untagged to VLAN 100");
+  assert.equal(stepLine({ kind: "add-gateway", device: "leaf1", vlan_id: 100, prefix: "10.1.100.1/24" }),
+    "leaf1: give Vlan100 the gateway 10.1.100.1/24");
+  assert.equal(stepLine({ kind: "remove-gateway", device: "leaf1", vlan_id: 100, prefix: "10.1.100.1/24" }),
+    "leaf1: remove gateway 10.1.100.1/24 from Vlan100");
+  assert.equal(stepLine({ kind: "remove-member", device: "leaf1", vlan_id: 100, port }),
+    "leaf1: remove leaf1:Ethernet8 from VLAN 100");
+  assert.equal(stepLine({ kind: "delete-vlan", device: "leaf1", vlan_id: 100 }),
+    "leaf1: delete VLAN 100");
+  assert.equal(stepLine({ kind: "restore-address", device: "leaf1", prefix: "10.1.1.1/24", port }),
+    "leaf1: put address 10.1.1.1/24 back on leaf1:Ethernet8");
+});
+
+check("vnetStatusClass: each status has its class", () => {
+  assert.equal(vnetStatusClass("pending"), "st-pending");
+  assert.equal(vnetStatusClass("applied"), "st-applied");
+  assert.equal(vnetStatusClass("partially-applied"), "st-partial");
+  assert.equal(vnetStatusClass("drifted"), "st-drifted");
+  assert.equal(vnetStatusClass("failed"), "st-failed");
+  assert.equal(vnetStatusClass(undefined), "st-pending");
+});
+
+check("memberDevice: one Device or none", () => {
+  assert.equal(memberDevice([]), null);
+  assert.equal(memberDevice(null), null);
+  assert.equal(memberDevice([{ device: "leaf1", name: "Ethernet8" }]), "leaf1");
+  assert.equal(memberDevice([
+    { device: "leaf1", name: "Ethernet8" },
+    { device: "leaf1", name: "Ethernet12" },
+  ]), "leaf1");
+  assert.equal(memberDevice([
+    { device: "leaf1", name: "Ethernet8" },
+    { device: "leaf2", name: "Ethernet8" },
+  ]), null);
 });
 
 console.log("\n" + n + " checks passed");

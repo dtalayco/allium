@@ -6,6 +6,7 @@ package vnet
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/dtalayco/allium/poc/internal/model"
@@ -117,5 +118,20 @@ func TestVerifyObservedWithoutHistory(t *testing.T) {
 	st, _ = Verify(vn100(), Observed{VLANExists: true}, nil)
 	if st != StatusDrifted {
 		t.Fatalf("got %s, want drifted for a partial match without history", st)
+	}
+}
+
+// The API promises lowercase keys (poc/docs/api.md documents
+// {"kind": ..., "detail": ...}); Go's default marshaling would
+// capitalize them. Pin the wire shape so the docs and the JSON
+// cannot drift apart.
+func TestDiffJSONShape(t *testing.T) {
+	b, err := json.Marshal(Diff{Kind: "member", Detail: "member leaf1:Ethernet12 is missing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"kind":"member","detail":"member leaf1:Ethernet12 is missing"}`
+	if string(b) != want {
+		t.Errorf("diff JSON = %s, want %s", b, want)
 	}
 }

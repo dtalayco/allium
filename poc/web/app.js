@@ -9,6 +9,7 @@ import {
   applyBody, edgeDisplay,
   MOVING_FLOOR_BPS, sparkSeries, sparkPath, ghostLinks, fabricLayout,
   bundleLinks, dirMark, relativeMovingClass,
+  stepLine, vnetStatusClass, memberDevice,
 } from "./util.js";
 
 const API = "api/v1"; // same origin, the controller serves both
@@ -44,6 +45,21 @@ const state = {
   scale: "relative", // "relative" (log, tracks the fabric) or "absolute" (fraction of port speed)
   passError: null,  // the last pass failed: the map dims to no data until a good pass lands
   devPanelAt: 0,    // when the open device panel last fetched, so events do not storm it
+  // Virtual Networks (M4): the panel's second mode. vnetMode says the
+  // panel shows networks; vnetSel the open one; create the open form
+  // (with its preview once stored); deletePlan the open delete
+  // preview. The map highlights the members of whatever is open.
+  vnetMode: false,
+  vnetList: [],
+  vnetSel: null,
+  vnetOpen: null,    // the fetched detail of the open network
+  vnetBusy: false,   // an apply or store is in flight; buttons disable
+  vnetLoading: null, // the network whose detail fetch is in flight
+  create: null,       // {name, vlanId, gateway, members: [{device,name}]}
+  createStored: null, // the stored Virtual Network of the open preview
+  createPlan: null,   // its plan
+  deletePlan: null,   // {name, plan}
+  vnetErr: null,      // the last Virtual Network API error, shown in the panel
 };
 
 let cy = null;
@@ -176,14 +192,29 @@ function renderStructure() {
       minZoom: 0.4,
       maxZoom: 3,
     });
-    cy.on("tap", "node", (ev) => selectDevice(ev.target.data("id")));
+    cy.on("tap", "node", (ev) => {
+      const id = ev.target.data("id");
+      // The create preview holds the map still: the plan is up, and
+      // a stray tap must not throw it away (the APPLY and BACK buttons
+      // are the way out).
+      if (state.createStored) return;
+      // In create mode a host tap picks its switch port as a member
+      // instead of opening the host's panel (issue #49).
+      if (state.create && ev.target.data("kind") === "host") return toggleVNetMember(id);
+      selectDevice(id);
+    });
     cy.on("tap", "edge", (ev) => {
       const e = ev.target;
+      if (state.createStored) return; // preview: the map is read-only
       // A host wire is Intent wiring, not a Link: its key is in
       // neither /links nor the ghosts, so it opens the host's panel
       // (and marks the host) instead of the Link panel's "moved"
-      // fallback (review round 2, F2).
-      if (e.data("attachment")) return selectDevice(e.data("source"));
+      // fallback (review round 2, F2). In create mode it picks the
+      // port instead.
+      if (e.data("attachment")) {
+        if (state.create) return toggleVNetMember(e.data("source"));
+        return selectDevice(e.data("source"));
+      }
       selectLink(e.data("id"));
     });
     cy.on("tap", (ev) => { if (ev.target === cy) select(null); });
@@ -285,6 +316,11 @@ function baseStyle() {
     // off the ramp) is set inline by refreshHeats, because an inline
     // style beats the stylesheet.
     { selector: "edge.sel", style: { width: (el) => (el.data("bundle") ? 8 : 6.5) } },
+    // Virtual Network members (M4): the accent ring on the host and
+    // its wire, off the heat ramp like the selection. The rule comes
+    // last so it wins over the host and attachment styles.
+    { selector: "node.vn-member", style: { "border-color": cssVar("--accent"), "border-width": 3 } },
+    { selector: "edge.vn-member", style: { "line-color": cssVar("--accent"), width: 3 } },
   ];
 }
 
@@ -440,6 +476,12 @@ function selectLink(key) { select({ kind: "link", key }); }
 function selectDevice(name) { select({ kind: "device", key: name }); }
 
 function select(sel) {
+  // In create mode the map picks members, not panels: every tap is
+  // ignored (a host toggles its port in the tap handlers) so the form
+  // is not lost by accident.
+  if (state.create) return;
+  // Any fabric tap — or the background — leaves the networks panel.
+  if (state.vnetMode) closeVNetPanel();
   state.selected = sel;
   refreshSelectedMarker();
   if (!sel) {
@@ -737,6 +779,499 @@ function drawSparks() {
   }
 }
 
+// ---- Virtual Networks (M4) -------------------------------------------
+
+// The panel's second mode (issue #49): the list of Virtual Networks,
+// the create form (member ports picked by clicking host-facing nodes
+// on the map), and the detail view with the preview-before-apply the
+// API enforces. Every word here comes from an API body: the plan
+// lines are the controller's own steps rendered by stepLine, the
+// statuses are the API's, and the page holds nothing but the form.
+
+let vnetReq = 0; // bumps per detail fetch; a stale response loses the race
+
+// vnetFetch calls one Virtual Network endpoint and throws the API's
+// own error message, so a refusal ("already a member of…") reaches
+// the panel verbatim.
+async function vnetFetch(path, opts) {
+  const r = await fetch(API + "/virtual-networks" + path, opts);
+  const body = await r.json().catch(() => null);
+  if (!r.ok) throw new Error((body && body.error) || "HTTP " + r.status);
+  return body;
+}
+
+// refreshVNet reloads the list and re-renders whatever the panel is
+// showing. The vnet events drive it; the create form and the delete
+// preview do not depend on the list and are left alone while open.
+async function refreshVNet() {
+  try {
+    const body = await vnetFetch("");
+    state.vnetList = body.virtual_networks || [];
+    state.vnetErr = null;
+  } catch (e) {
+    state.vnetErr = String(e.message || e);
+  }
+  $("vnet-count").textContent = state.vnetList.length;
+  if (!state.vnetMode || state.vnetBusy || state.create || state.deletePlan) return;
+  if (!state.vnetSel) { renderVNetList(); return; }
+  // The open detail refreshes only when its summary moved, so a
+  // stream of events cannot storm the fetch.
+  if (!state.vnetOpen) { renderVNetDetail(state.vnetSel); return; }
+  const s = state.vnetList.find((x) => x.virtual_network.name === state.vnetSel);
+  if (!s || s.status !== state.vnetOpen.status) renderVNetDetail(state.vnetSel);
+  else renderVNetOpen();
+}
+
+function openVNetPanel() {
+  state.vnetMode = true;
+  state.vnetSel = null;
+  state.vnetOpen = null;
+  state.create = null;
+  state.createStored = null;
+  state.createPlan = null;
+  state.deletePlan = null;
+  state.vnetErr = null;
+  // The fabric selection stays put (its map marker with it): closing
+  // the panel restores exactly what was open before.
+  $("vnet-toggle").classList.add("on");
+  renderVNetPanel(); // through the dispatcher: it also unhides the panel
+  refreshVNet();
+}
+
+// closeVNetPanel leaves the mode; the caller decides what the panel
+// shows afterwards (a fabric selection, or the empty hint).
+function closeVNetPanel() {
+  state.vnetMode = false;
+  state.vnetSel = null;
+  state.vnetOpen = null;
+  state.create = null;
+  state.createStored = null;
+  state.createPlan = null;
+  state.deletePlan = null;
+  $("vnet-toggle").classList.remove("on");
+  refreshVNetHighlight();
+}
+
+function renderVNetPanel() {
+  $("panel-empty").hidden = true;
+  $("panel-body").hidden = false;
+  // The create preview outranks the form it grew from: once stored,
+  // the panel shows the plan, and the form's data waits behind it.
+  if (state.createStored) return renderVNetCreatePreview();
+  if (state.create) return renderVNetCreate();
+  if (state.deletePlan) return renderVNetDeletePreview();
+  if (state.vnetSel) return state.vnetOpen ? renderVNetOpen() : renderVNetDetail(state.vnetSel);
+  return renderVNetList();
+}
+
+function vnetErrHTML() {
+  return state.vnetErr ? '<div class="vn-note err">' + esc(state.vnetErr) + "</div>" : "";
+}
+
+// planHTML renders a plan the way the API's preview does: the
+// controller's own steps, one per line, in order.
+function planHTML(plan) {
+  const steps = (plan && plan.steps) || [];
+  if (!steps.length) return "";
+  return (
+    '<div class="panel-title">PLAN — ' + steps.length + " STEP" + (steps.length === 1 ? "" : "S") + "</div>" +
+    '<div class="vn-plan">' + steps.map((s) => esc(stepLine(s))).join("<br>") + "</div>"
+  );
+}
+
+// resultsHTML renders the last apply's per-step results: each step in
+// the controller's words, marked ok or with its error.
+function resultsHTML(results) {
+  if (!results || !results.length) return "";
+  return (
+    '<div class="panel-title">LAST APPLY</div><div class="vn-plan vn-results">' +
+    results
+      .map((r) => '<span class="' + (r.ok ? "ok" : "err") + '">' + (r.ok ? "✓" : "✗") + " " + esc(stepLine(r.step)) +
+        (r.ok || !r.error ? "" : " — " + esc(r.error)) + "</span>")
+      .join("<br>") +
+    "</div>"
+  );
+}
+
+function memberChips(members) {
+  return (
+    '<div class="vn-chips">' +
+    (members || [])
+      .map((m) => '<span class="vn-chip">' + esc(m.device) + ":" + esc(m.name) + "</span>")
+      .join("") +
+    "</div>"
+  );
+}
+
+function renderVNetList() {
+  const rows = state.vnetList
+    .map((s) => {
+      const vn = s.virtual_network;
+      return (
+        '<button type="button" class="vn-row" data-vnet="' + esc(vn.name) + '">' +
+        '<span class="vn-dot ' + vnetStatusClass(s.status) + '"></span>' +
+        '<span class="name">' + esc(vn.name) + "</span>" +
+        '<span class="meta">' + esc(vn.device) + " · VLAN " + vn.vlan_id + " · " + esc(s.status) + "</span>" +
+        "</button>"
+      );
+    })
+    .join("");
+  $("panel-body").innerHTML =
+    '<div class="vn-head"><h2>NETWORKS</h2>' +
+    '<button type="button" class="btn" id="vnet-new" style="margin-left:auto">+ NEW</button></div>' +
+    vnetErrHTML() +
+    (state.vnetList.length
+      ? '<div class="vn-list">' + rows + "</div>"
+      : '<div class="vn-empty">No Virtual Networks. <b>+ NEW</b> creates one: ' +
+        "click the host-facing nodes on the map to pick member ports, and the " +
+        "controller previews the exact changes before it writes anything.</div>") +
+    '<div class="detail-note">Statuses come from the controller verifying ' +
+    'every pass: <b>pending</b> never applied, <b>applied</b> the switch holds the intent, ' +
+    "<b>drifted</b> changed by hand, <b>partially-applied</b>/<b>failed</b> a stopped apply.</div>";
+  const nw = $("vnet-new");
+  if (nw)
+    nw.addEventListener("click", () => {
+      state.create = { name: "", vlanId: "0", gateway: "", members: [] };
+      state.vnetErr = null;
+      renderVNetCreate();
+      refreshVNetHighlight();
+    });
+  for (const row of $("panel-body").querySelectorAll("[data-vnet]"))
+    row.addEventListener("click", () => renderVNetDetail(row.dataset.vnet));
+}
+
+// renderVNetCreate is the create form. Its values live in
+// state.create, so a re-render (a member toggled on the map) keeps
+// what was typed; the inputs write back on every keystroke.
+function renderVNetCreate() {
+  const c = state.create;
+  const chips = c.members.length
+    ? memberChips(c.members)
+    : '<span class="vn-note">none picked yet</span>';
+  $("panel-body").innerHTML =
+    '<div class="vn-head"><h2>NEW NETWORK</h2></div>' +
+    vnetErrHTML() +
+    '<div class="vn-form">' +
+    '<label for="vn-name">NAME</label>' +
+    '<input id="vn-name" data-f="name" value="' + esc(c.name) + '" placeholder="blue" autocomplete="off">' +
+    '<label for="vn-vlan">VLAN ID — 0 allocates the smallest free one</label>' +
+    '<input id="vn-vlan" data-f="vlanId" value="' + esc(c.vlanId) + '" inputmode="numeric">' +
+    '<label for="vn-gw">GATEWAY (CIDR, optional)</label>' +
+    '<input id="vn-gw" data-f="gateway" value="' + esc(c.gateway) + '" placeholder="10.1.100.1/24" autocomplete="off">' +
+    '<label>MEMBER PORTS — click host-facing nodes or wires on the map</label>' +
+    '<div class="vn-chips" id="vn-members">' + chips + "</div>" +
+    "</div>" +
+    '<div class="vn-actions">' +
+    '<button type="button" class="btn" id="vn-store"' + (state.vnetBusy ? " disabled" : "") + ">" +
+    (state.vnetBusy ? "…" : "PREVIEW") + "</button>" +
+    '<button type="button" class="btn btn-ghost" id="vn-cancel">CANCEL</button>' +
+    "</div>" +
+    '<div class="detail-note">All member ports sit on one Device. Creating ' +
+    "stores the intent and returns the plan; nothing is written until you apply it.</div>";
+  for (const el of $("panel-body").querySelectorAll("[data-f]"))
+    el.addEventListener("input", () => { state.create[el.dataset.f] = el.value; });
+  $("vn-store").addEventListener("click", vnetStore);
+  $("vn-cancel").addEventListener("click", () => {
+    state.create = null;
+    state.vnetErr = null;
+    renderVNetList();
+    refreshVNetHighlight();
+  });
+}
+
+// toggleVNetMember picks or unpicks the switch port a host is wired
+// to, from a map tap while the create form is open.
+function toggleVNetMember(hostName) {
+  if (!state.create) return;
+  const att = (state.attachments || []).find((a) => a.device === hostName);
+  if (!att) return;
+  const members = state.create.members;
+  const i = members.findIndex((m) => m.device === att.via.device && m.name === att.via.name);
+  if (i >= 0) members.splice(i, 1);
+  else members.push({ device: att.via.device, name: att.via.name });
+  renderVNetCreate();
+  refreshVNetHighlight();
+}
+
+// vnetStore sends the form; the API allocates the VLAN when asked and
+// answers with the stored network and its plan. The plan preview then
+// replaces the form.
+async function vnetStore() {
+  const c = state.create;
+  const device = memberDevice(c.members);
+  const fail = (msg) => { state.vnetErr = msg; renderVNetCreate(); };
+  if (!c.name.trim()) return fail("give the network a name");
+  if (!c.members.length) return fail("pick at least one member port on the map");
+  if (!device) return fail("all member ports must sit on one Device");
+  const vlan = parseInt(c.vlanId || "0", 10);
+  state.vnetBusy = true;
+  state.vnetErr = null;
+  renderVNetCreate();
+  try {
+    const body = await vnetFetch("", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: c.name.trim(),
+        device,
+        vlan_id: Number.isFinite(vlan) ? vlan : 0,
+        gateway: c.gateway.trim(),
+        members: c.members,
+      }),
+    });
+    state.createStored = body.virtual_network;
+    state.createPlan = body.plan;
+    // The stored network is in the list now: refresh the count badge
+    // (the guard inside keeps the open form untouched).
+    refreshVNet();
+  } catch (e) {
+    state.vnetErr = String(e.message || e);
+  }
+  state.vnetBusy = false;
+  renderVNetPanel();
+  refreshVNetHighlight();
+}
+
+// renderVNetCreatePreview shows the stored network's plan with the
+// apply button. Cancelling leaves the network pending in the list —
+// the API stores the intent on create, and the list is where a
+// pending network is applied or deleted later.
+function renderVNetCreatePreview() {
+  const vn = state.createStored;
+  $("panel-body").innerHTML =
+    '<div class="vn-head"><h2>' + esc(vn.name) + "</h2></div>" +
+    '<div class="sub">' + esc(vn.device) + " · VLAN " + vn.vlan_id +
+    (vn.gateway ? " · gateway " + esc(vn.gateway) : "") + "</div>" +
+    '<div class="panel-title">MEMBERS</div>' + memberChips(vn.members) +
+    planHTML(state.createPlan) + vnetErrHTML() +
+    '<div class="vn-actions">' +
+    '<button type="button" class="btn" id="vn-apply"' + (state.vnetBusy ? " disabled" : "") + ">" +
+    (state.vnetBusy ? "applying…" : "APPLY") + "</button>" +
+    '<button type="button" class="btn btn-ghost" id="vn-back">BACK TO LIST</button>' +
+    "</div>" +
+    '<div class="detail-note">Applying writes these changes to the switch, ' +
+    "one second per step (this image drops burst writes). The network " +
+    "waits in the list until then.</div>";
+  $("vn-apply").addEventListener("click", () => vnetApplyCreate());
+  $("vn-back").addEventListener("click", () => {
+    state.create = null;
+    state.createStored = null;
+    state.createPlan = null;
+    state.vnetErr = null;
+    renderVNetList();
+    refreshVNetHighlight();
+  });
+}
+
+async function vnetApplyCreate() {
+  const name = state.createStored.name;
+  state.vnetBusy = true;
+  state.vnetErr = null;
+  renderVNetCreatePreview();
+  let failed = null;
+  try {
+    await vnetFetch("/" + encodeURIComponent(name) + "/apply", { method: "POST" });
+  } catch (e) {
+    failed = String(e.message || e);
+  }
+  state.vnetBusy = false;
+  if (failed) {
+    state.vnetErr = failed;
+    renderVNetCreatePreview();
+    return;
+  }
+  // The network is applied: leave the form, open its detail with the
+  // fresh status. The sel is set before the refresh so the refresh
+  // fetches the detail itself (one fetch, no list flash).
+  state.create = null;
+  state.createStored = null;
+  state.createPlan = null;
+  state.vnetSel = name;
+  state.vnetOpen = null;
+  await refreshVNet();
+}
+
+// renderVNetDetail fetches one network's detail: intent, status,
+// diffs, any pending plan, the last apply's results.
+async function renderVNetDetail(name) {
+  if (state.vnetLoading === name) return; // a fetch for this network is already in flight
+  const req = ++vnetReq;
+  state.vnetSel = name;
+  state.vnetOpen = null;
+  state.vnetLoading = name;
+  state.deletePlan = null;
+  $("panel-empty").hidden = true;
+  $("panel-body").hidden = false;
+  $("panel-body").innerHTML = '<div class="vn-note">reading ' + esc(name) + "…</div>";
+  try {
+    const body = await vnetFetch("/" + encodeURIComponent(name));
+    if (req !== vnetReq || state.vnetSel !== name) return; // a newer request won
+    state.vnetOpen = body;
+    renderVNetOpen();
+    refreshVNetHighlight();
+  } catch (e) {
+    if (req !== vnetReq || state.vnetSel !== name) return;
+    state.vnetSel = null;
+    state.vnetErr = String(e.message || e);
+    renderVNetList();
+  } finally {
+    if (req === vnetReq) state.vnetLoading = null;
+  }
+}
+
+// isDeletePlan tells a delete's plan from a create's by its steps:
+// only a delete removes the gateway or the VLAN itself.
+function isDeletePlan(plan) {
+  return ((plan && plan.steps) || []).some(
+    (s) => s.kind === "delete-vlan" || s.kind === "remove-gateway");
+}
+
+function renderVNetOpen() {
+  const b = state.vnetOpen;
+  const vn = b.virtual_network;
+  const del = isDeletePlan(b.plan);
+  const diffs = (b.diffs || []).length
+    ? '<div class="panel-title">DIFFERENCES</div><ul class="vn-diffs">' +
+      b.diffs.map((d) => "<li>" + esc(d.detail) + "</li>").join("") + "</ul>"
+    : "";
+  const errs =
+    (b.apply_error ? '<div class="vn-note err">apply: ' + esc(b.apply_error) + "</div>" : "") +
+    (b.verify_error ? '<div class="vn-note err">verify: ' + esc(b.verify_error) + "</div>" : "");
+  $("panel-body").innerHTML =
+    '<div class="vn-head"><h2>' + esc(vn.name) + "</h2>" +
+    '<span class="vn-status ' + vnetStatusClass(b.status) + '" style="margin-left:auto">' + esc(b.status) + "</span></div>" +
+    '<div class="sub">' + esc(vn.device) + " · VLAN " + vn.vlan_id +
+    (vn.gateway ? " · gateway " + esc(vn.gateway) : "") + "</div>" +
+    '<div class="panel-title">MEMBERS</div>' + memberChips(vn.members) +
+    diffs +
+    (b.plan ? planHTML(b.plan) +
+      (del ? '<div class="vn-note">This is the delete plan: applying it removes the network and puts the ports\' previous addresses back. The switch is untouched until then.</div>' : "")
+      : "") +
+    resultsHTML(b.results) + errs + vnetErrHTML() +
+    '<div class="vn-actions">' +
+    (b.plan
+      ? '<button type="button" class="btn' + (del ? " btn-danger" : "") + '" id="vnet-apply"' + (state.vnetBusy ? " disabled" : "") + ">" +
+        (state.vnetBusy ? "applying…" : del ? "APPLY DELETE" : "APPLY") + "</button>"
+      : "") +
+    // DELETE is always offered: a network can wait pending for any
+    // length of time, and the API deletes it whenever the owner says
+    // so — a pending create plan is replaced by the delete plan, and
+    // the delete preview shows exactly what would run.
+    '<button type="button" class="btn btn-danger" id="vnet-delete"' + (state.vnetBusy ? " disabled" : "") + ">DELETE</button>" +
+    '<button type="button" class="btn btn-ghost" id="vnet-back">BACK</button>' +
+    "</div>" +
+    '<div class="detail-note">Members are highlighted on the map. Status is ' +
+    "re-verified every pass and never repaired here.</div>";
+  const apply = $("vnet-apply");
+  if (apply) apply.addEventListener("click", () => vnetApply(vn.name));
+  const delBtn = $("vnet-delete");
+  if (delBtn) delBtn.addEventListener("click", () => vnetDelete(vn.name));
+  $("vnet-back").addEventListener("click", () => {
+    state.vnetSel = null;
+    state.vnetOpen = null;
+    state.vnetErr = null;
+    renderVNetList();
+    refreshVNetHighlight();
+  });
+}
+
+// vnetApply runs the pending plan (create or delete). A removed
+// network returns to the list; anything else re-renders through the
+// list refresh, which re-fetches the detail when its status moved.
+// A failed call keeps its error across that refresh, so the panel
+// shows why.
+async function vnetApply(name) {
+  state.vnetBusy = true;
+  state.vnetErr = null;
+  if (state.vnetOpen) renderVNetOpen();
+  if (state.deletePlan) renderVNetDeletePreview();
+  let removed = false;
+  let failed = null;
+  try {
+    const body = await vnetFetch("/" + encodeURIComponent(name) + "/apply", { method: "POST" });
+    removed = body.removed;
+  } catch (e) {
+    failed = String(e.message || e);
+  }
+  state.vnetBusy = false;
+  // The preview's job is done either way; the refresh below renders
+  // what follows — the list after a removal, the detail otherwise.
+  state.deletePlan = null;
+  if (removed) {
+    state.vnetSel = null;
+    state.vnetOpen = null;
+    refreshVNetHighlight();
+  }
+  await refreshVNet();
+  if (failed) {
+    state.vnetErr = failed;
+    if (state.vnetOpen) renderVNetOpen();
+    else if (!state.vnetSel) renderVNetList();
+  }
+}
+
+// vnetDelete asks for the delete plan. The API stores it and returns
+// it; the network stays in the list until an apply lands, so the
+// preview says what BACK means: the plan waits with the network.
+async function vnetDelete(name) {
+  state.vnetBusy = true;
+  state.vnetErr = null;
+  try {
+    const body = await vnetFetch("/" + encodeURIComponent(name), { method: "DELETE" });
+    state.deletePlan = { name, plan: body.plan };
+    state.vnetOpen = null;
+  } catch (e) {
+    state.vnetErr = String(e.message || e);
+    state.vnetSel = null; // fall back to the list to show the error
+  }
+  state.vnetBusy = false;
+  renderVNetPanel();
+  refreshVNetHighlight();
+}
+
+function renderVNetDeletePreview() {
+  const { name, plan } = state.deletePlan;
+  $("panel-body").innerHTML =
+    '<div class="vn-head"><h2>DELETE ' + esc(name) + "</h2></div>" +
+    planHTML(plan) + vnetErrHTML() +
+    '<div class="vn-actions">' +
+    '<button type="button" class="btn btn-danger" id="vnet-confirm"' + (state.vnetBusy ? " disabled" : "") + ">" +
+    (state.vnetBusy ? "applying…" : "APPLY DELETE") + "</button>" +
+    '<button type="button" class="btn btn-ghost" id="vnet-keep">BACK</button>' +
+    "</div>" +
+    '<div class="detail-note">Nothing changes on the switch until you apply. ' +
+    "The delete plan waits with the network: BACK returns to it, and " +
+    "applying it later removes the network and restores the ports' previous addresses.</div>";
+  $("vnet-confirm").addEventListener("click", () => vnetApply(name));
+  $("vnet-keep").addEventListener("click", () => {
+    state.deletePlan = null;
+    renderVNetDetail(name);
+  });
+}
+
+// refreshVNetHighlight rings the member ports of whatever is open —
+// the detail's network or the create form's picks — on the map: the
+// host nodes and their attachment wires, in the accent color, off the
+// heat ramp like the selection.
+function refreshVNetHighlight() {
+  if (!cy) return;
+  cy.elements().removeClass("vn-member");
+  const members = state.create
+    ? state.create.members
+    : state.vnetOpen
+      ? state.vnetOpen.virtual_network.members
+      : null;
+  if (!members || !members.length) return;
+  for (const m of members) {
+    const att = (state.attachments || []).find(
+      (a) => a.via.device === m.device && a.via.name === m.name);
+    if (!att) continue;
+    cy.getElementById(att.device).addClass("vn-member");
+    cy.getElementById("att:" + att.device + "->" + att.via.device + ":" + att.via.name)
+      .addClass("vn-member");
+  }
+}
+
 // ---- event stream ---------------------------------------------------
 
 function applyLinksBody(raw) {
@@ -797,6 +1332,9 @@ function applyLinksBody(raw) {
       renderDevicePanel(state.selected.key);
     }
   }
+  // A structural redraw replaces the elements and with them any
+  // classes: re-ring the Virtual Network's member ports.
+  refreshVNetHighlight();
 }
 
 // ---- heat scale ---------------------------------------------------
@@ -911,6 +1449,12 @@ function startStream() {
     // the page already has when the body carries none.
     try { applyLinksBody(JSON.parse(ev.data)); } catch { /* ditto */ }
   });
+  es.addEventListener("vnet", () => {
+    // A Virtual Network's status moved (or it was deleted): reload the
+    // list and re-render the panel; the open detail re-fetches only if
+    // its own summary changed (refreshVNet compares).
+    refreshVNet();
+  });
 }
 
 // ---- first paint -----------------------------------------------------
@@ -943,6 +1487,22 @@ async function firstPaint() {
     if (b && b.dataset.scale === state.scale) return;
     toggleScale();
   });
+  // The NETWORKS button opens the panel's second mode; closing it
+  // restores the fabric selection that was open before, or the empty
+  // hint when there was none.
+  $("vnet-toggle").addEventListener("click", () => {
+    if (state.vnetMode) {
+      closeVNetPanel();
+      if (state.selected) select(state.selected);
+      else {
+        $("panel-body").hidden = true;
+        $("panel-empty").hidden = false;
+      }
+    } else {
+      openVNetPanel();
+    }
+  });
+  refreshVNet(); // the count badge; with the panel closed, nothing else
   startStream();
 }
 

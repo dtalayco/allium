@@ -364,6 +364,185 @@ main {
 #problems.bad { color: var(--bad); }
 #readonly { margin-left: auto; }
 
+/* --- Virtual Networks (M4) -------------------------------------- */
+
+/* The top-bar switch into the Virtual Network panel. It wears the
+   stream's instrument look; the count is the list's length. */
+#vnet-toggle {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.14em;
+  color: var(--mute);
+  background: none;
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: 3px var(--s-2);
+  cursor: pointer;
+}
+#vnet-toggle:hover { color: var(--ink); }
+#vnet-toggle.on { background: var(--panel-edge); color: var(--ink); }
+#vnet-toggle #vnet-count { color: var(--accent); }
+
+.vn-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+.vn-head .sub { margin-bottom: 0; }
+
+.vn-list { display: flex; flex-direction: column; gap: var(--s-1); }
+
+.vn-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  text-align: left;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: var(--s-2) var(--s-3);
+  font: inherit;
+  cursor: pointer;
+}
+.vn-row:hover { border-color: var(--accent); }
+.vn-row .name { font-weight: 600; }
+.vn-row .meta {
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* The status dot: one colour per place the network stands. */
+.vn-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--mute);
+}
+.vn-dot.st-applied { background: var(--ok); }
+.vn-dot.st-partial { background: var(--h2); }
+.vn-dot.st-drifted { background: var(--h3); }
+.vn-dot.st-failed { background: var(--bad); }
+
+.vn-status {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+}
+.vn-status.st-applied { color: var(--ok); }
+.vn-status.st-partial { color: var(--h2); }
+.vn-status.st-drifted { color: var(--h3); }
+.vn-status.st-failed { color: var(--bad); }
+.vn-status.st-pending { color: var(--mute); }
+
+.vn-empty { color: var(--mute); font-size: var(--fs-body); line-height: 1.5; }
+
+/* The create form: labelled inputs on the panel's grid. */
+.vn-form { display: flex; flex-direction: column; gap: var(--s-2); }
+.vn-form label {
+  color: var(--mute);
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+}
+.vn-form input {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: var(--s-2);
+  font-family: var(--mono);
+  font-size: var(--fs-data);
+  width: 100%;
+  box-sizing: border-box;
+}
+.vn-form input:focus { outline: none; border-color: var(--accent); }
+
+.vn-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.vn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  padding: 2px var(--s-2);
+}
+.vn-chip button {
+  background: none;
+  border: none;
+  color: var(--mute);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+.vn-chip button:hover { color: var(--bad); }
+
+/* The plan preview: the controller's own words, one step per line. */
+.vn-plan {
+  background: var(--bg);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: var(--s-2) var(--s-3);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  line-height: 1.7;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.vn-plan .dev { color: var(--mute); }
+
+.vn-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  flex-wrap: wrap;
+}
+.btn {
+  background: none;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.08em;
+  padding: var(--s-2) var(--s-3);
+  cursor: pointer;
+}
+.btn:hover { background: var(--panel-edge); color: var(--ink); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:disabled:hover { background: none; color: var(--accent); }
+.btn-danger { border-color: var(--bad); color: var(--bad); }
+.btn-danger:hover { background: var(--bad); color: var(--bg); }
+.btn-ghost { border-color: var(--panel-edge); color: var(--mute); }
+.btn-ghost:hover { color: var(--ink); }
+
+.vn-note {
+  color: var(--mute);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+.vn-note.err { color: var(--bad); }
+
+.vn-diffs { margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.vn-diffs li {
+  color: var(--h3);
+  font-size: var(--fs-label);
+  line-height: 1.6;
+}
+
+.vn-results { margin-top: var(--s-2); }
+.vn-results .ok { color: var(--ok); }
+.vn-results .err { color: var(--bad); }
+
 /* --- narrow windows -------------------------------------------- */
 
 @media (max-width: 900px) {
@@ -372,6 +551,7 @@ main {
   #panel { max-height: 40vh; }
   #clock { order: 3; width: 100%; }
   #stream { margin-left: 0; }
+  #vnet-toggle { margin-left: auto; }
   #statusbar { flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
   #readonly { margin-left: 0; }
 }
@@ -390,6 +570,9 @@ main {
    so a desktop stays compact. */
 @media (max-width: 900px), (min-resolution: 2dppx) {
   #scale-toggle button { min-height: 44px; display: inline-flex; align-items: center; }
+  #vnet-toggle { min-height: 44px; display: inline-flex; align-items: center; }
+  .btn { min-height: 44px; display: inline-flex; align-items: center; }
+  .vn-row { min-height: 44px; }
 }
 
 /* Below 360 px the legend's max-content width forced the whole page

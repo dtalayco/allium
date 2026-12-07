@@ -43,10 +43,12 @@ const (
 	StatusFailed Status = "failed"
 )
 
-// Diff is one way the observed state differs from the intent.
+// Diff is one way the observed state differs from the intent. The
+// tags pin the wire shape the API documents (poc/docs/api.md):
+// lowercase kind and detail; Go would otherwise capitalize them.
 type Diff struct {
-	Kind   string
-	Detail string
+	Kind   string `json:"kind"`
+	Detail string `json:"detail"`
 }
 
 // Verify reads the intent against what the switch reports, given the
