@@ -539,7 +539,20 @@ export function fabricLayout(devices, attachments, w, h) {
     pos[d] = { x: x0 + usable * (i + 0.5) / list.length, y };
   });
   spread(names.filter((d) => row[d] === 0), yForRow(0));
-  spread(names.filter((d) => row[d] === 1), yForRow(1));
+  // The leaf row staggers when its slots are narrower than a glyph:
+  // at 280–320 px four leaves in one row run their labels together
+  // ("leaf1leaf2leaf3leaf4") and the spines' labels get clipped
+  // (review round 2, F4). Alternating leaves drop 44 px; the hosts
+  // still sit under their own leaf's x.
+  const rowOne = names.filter((d) => row[d] === 1);
+  const rowSlot = usable / Math.max(1, rowOne.length);
+  const leafY = yForRow(1);
+  rowOne.forEach((d, i) => {
+    pos[d] = {
+      x: x0 + usable * (i + 0.5) / rowOne.length,
+      y: leafY + (rowSlot < 56 && i % 2 ? 44 : 0),
+    };
+  });
   // Hosts sit below their leaf; several on one leaf fan out around
   // it. A host whose leaf is not on the map falls back to an even
   // spread across the host row.
@@ -564,7 +577,9 @@ export function fabricLayout(devices, attachments, w, h) {
     const slot = usable / leafNames.length;
     let rows = 1;
     let gap = Math.min(56, (slot * 0.92) / list.length);
-    if (gap < 48) {
+    // 40 px is the host glyph plus its label's slack: below it the
+    // labels run together; above it one row reads.
+    if (gap < 40) {
       rows = 2;
       gap = Math.min(56, (slot * 0.92) / Math.ceil(list.length / 2));
     }
@@ -576,7 +591,10 @@ export function fabricLayout(devices, attachments, w, h) {
       for (let j = 0; j < i; j++) if (rows === 1 || j % 2 === r) col++;
       pos[host] = {
         x: cx + (col - (inRow - 1) / 2) * gap,
-        y: hostY + r * 40,
+        // The sub-row pitch clears the glyph and its label: at 40 px
+        // the first row's labels sat under the second row's glyphs
+        // and read as cut in half (review round 2, F4).
+        y: hostY + r * 56,
       };
     });
   });

@@ -194,7 +194,13 @@ let mapMoved = false;
 let fitting = false;
 function fitMap() {
   fitting = true;
-  cy.fit(cy.elements(), $("stage").clientWidth < 480 ? 16 : 60);
+  // A short or small stage cannot spare a 60 px pad: on a landscape
+  // phone the pad ate two thirds of the graph's ~190 px height and
+  // the fit clamped near minZoom, leaving the fabric a thumbnail and
+  // the host glyphs untappable (review round 2, F3).
+  const st = $("stage");
+  const pad = st.clientWidth < 480 || st.clientHeight < 320 ? 16 : 60;
+  cy.fit(cy.elements(), pad);
   fitting = false;
 }
 
@@ -940,6 +946,9 @@ function openVNetPanel() {
   // The fabric selection stays put (its map marker with it): closing
   // the panel restores exactly what was open before.
   $("vnet-toggle").classList.add("on");
+  // The portrait-phone layout gives the panel the room when it is
+  // open and the map the room when it is not (review round 2, F7).
+  document.body.classList.add("vnet-open");
   renderVNetPanel(); // through the dispatcher: it also unhides the panel
   refreshVNet();
 }
@@ -955,6 +964,7 @@ function closeVNetPanel() {
   state.createPlan = null;
   state.deletePlan = null;
   $("vnet-toggle").classList.remove("on");
+  document.body.classList.remove("vnet-open");
   refreshVNetHighlight();
 }
 
@@ -1290,7 +1300,10 @@ function isDeletePlan(plan) {
 function renderVNetOpen() {
   const b = state.vnetOpen;
   const vn = b.virtual_network;
-  const del = isDeletePlan(b.plan);
+  // The API says whether the waiting plan is the delete (F6); the
+  // step kinds are the fallback for a cached body.
+  const del = b.pending_delete != null ? b.pending_delete : isDeletePlan(b.plan);
+  const steps = (b.plan && b.plan.steps) || [];
   state.vnetPanelAt = Date.now();
   const diffs = (b.diffs || []).length
     ? '<div class="panel-title">DIFFERENCES</div><ul class="vn-diffs">' +
@@ -1299,28 +1312,42 @@ function renderVNetOpen() {
   const errs =
     (b.apply_error ? '<div class="vn-note err">apply: ' + esc(b.apply_error) + "</div>" : "") +
     (b.verify_error ? '<div class="vn-note err">verify: ' + esc(b.verify_error) + "</div>" : "");
+  // The delete note matches what the plan actually does: a network
+  // whose apply never reached the switch has nothing on it, so its
+  // delete is zero steps and only drops it from the list (F5).
+  const delNote = del
+    ? '<div class="vn-note">' +
+      (steps.length
+        ? "This is the delete plan: applying it removes the network and puts the ports' previous addresses back. The switch is untouched until then."
+        : "Nothing ever reached the switch for this network: applying drops it from the list. The switch is untouched.") +
+      "</div>"
+    : "";
   $("panel-body").innerHTML =
     '<div class="vn-head"><h2>' + esc(vn.name) + "</h2>" +
-    '<span class="vn-status ' + vnetStatusClass(b.status) + '" style="margin-left:auto">' + esc(b.status) + "</span></div>" +
+    // A pending delete reads as one (F6): "pending" alone next to a
+    // delete plan made the panel look contradictory.
+    '<span class="vn-status ' + vnetStatusClass(b.status) + '" style="margin-left:auto">' +
+    esc(b.plan && del ? "delete pending" : b.status) + "</span></div>" +
     '<div class="sub">' + esc(vn.device) + " · VLAN " + vn.vlan_id +
     (vn.gateway ? " · gateway " + esc(vn.gateway) : "") + "</div>" +
     '<div class="panel-title">MEMBERS</div>' + memberChips(vn.members) +
     memberRatesHTML(vn.members) +
     diffs +
-    (b.plan ? planHTML(b.plan) +
-      (del ? '<div class="vn-note">This is the delete plan: applying it removes the network and puts the ports\' previous addresses back. The switch is untouched until then.</div>' : "")
-      : "") +
+    (b.plan ? planHTML(b.plan) + delNote : "") +
     resultsHTML(b.results) + errs + vnetErrHTML() +
     '<div class="vn-actions">' +
     (b.plan
       ? '<button type="button" class="btn' + (del ? " btn-danger" : "") + '" id="vnet-apply"' + (state.vnetBusy ? " disabled" : "") + ">" +
         (state.vnetBusy ? "applying…" : del ? "APPLY DELETE" : "APPLY") + "</button>"
       : "") +
-    // DELETE is always offered: a network can wait pending for any
-    // length of time, and the API deletes it whenever the owner says
-    // so — a pending create plan is replaced by the delete plan, and
-    // the delete preview shows exactly what would run.
-    '<button type="button" class="btn btn-danger" id="vnet-delete"' + (state.vnetBusy ? " disabled" : "") + ">DELETE</button>" +
+    // DELETE is always offered except while a delete already waits:
+    // a network can wait pending for any length of time and the API
+    // replaces a pending create plan with the delete plan, and an
+    // applied network asks for its delete plan here. Two delete
+    // buttons side by side only invite the 409 (review round 2, F6).
+    (!del
+      ? '<button type="button" class="btn btn-danger" id="vnet-delete"' + (state.vnetBusy ? " disabled" : "") + ">DELETE</button>"
+      : "") +
     '<button type="button" class="btn btn-ghost" id="vnet-back">BACK</button>' +
     "</div>" +
     '<div class="detail-note">The map rings the members. The controller checks ' +
@@ -1394,9 +1421,14 @@ async function vnetDelete(name) {
 
 function renderVNetDeletePreview() {
   const { name, plan } = state.deletePlan;
+  // A network whose apply never reached the switch has nothing on it
+  // (F5): the plan is zero steps and applying only drops it.
+  const dropped = !((plan && plan.steps) || []).length;
   $("panel-body").innerHTML =
     '<div class="vn-head"><h2>DELETE ' + esc(name) + "</h2></div>" +
-    planHTML(plan) + vnetErrHTML() +
+    (dropped
+      ? '<div class="vn-note">Nothing ever reached the switch for this network: applying drops it from the list. The switch is untouched.</div>'
+      : planHTML(plan)) + vnetErrHTML() +
     '<div class="vn-actions">' +
     '<button type="button" class="btn btn-danger" id="vnet-confirm"' + (state.vnetBusy ? " disabled" : "") + ">" +
     (state.vnetBusy ? "applying…" : "APPLY DELETE") + "</button>" +
@@ -1404,7 +1436,9 @@ function renderVNetDeletePreview() {
     "</div>" +
     '<div class="detail-note">Nothing changes on the switch until you apply. ' +
     "The delete plan waits with the network: BACK returns to it, and " +
-    "applying it later removes the network and restores the ports' previous addresses.</div>";
+    (dropped
+      ? "applying it later removes the network from the list."
+      : "applying it later removes the network and restores the ports' previous addresses.") + "</div>";
   $("vnet-confirm").addEventListener("click", () => vnetApply(name));
   $("vnet-keep").addEventListener("click", () => {
     state.deletePlan = null;

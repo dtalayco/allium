@@ -441,13 +441,13 @@ check("fabricLayout: phone widths keep two hosts per leaf apart", () => {
     device: "host" + i,
     via: { device: i <= 2 ? "leaf1" : "leaf2", name: "Ethernet" + (8 + i) },
   }));
-  for (const w of [320, 360, 430]) {
+  for (const w of [280, 320, 360, 430]) {
     const p = fabricLayout(devs, att, w, 640);
     const hosts = ["host1", "host2", "host3", "host4"].map((h) => p[h]);
     for (let i = 0; i < hosts.length; i++)
       for (let j = i + 1; j < hosts.length; j++) {
         const a = hosts[i], b = hosts[j];
-        const sep = Math.abs(a.x - b.x) >= 48 || Math.abs(a.y - b.y) >= 36;
+        const sep = Math.abs(a.x - b.x) >= 40 || Math.abs(a.y - b.y) >= 36;
         assert.ok(sep, `at ${w}px, host${i + 1} and host${j + 1} overlap: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
       }
   }

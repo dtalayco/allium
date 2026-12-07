@@ -590,6 +590,36 @@ main {
   .panel-hint { display: none; }
 }
 
+/* A portrait phone's panel was a slot: the map's min-height kept the
+   panel to ~40vh, the plan scrolled inside a scrolling box, and the
+   three status segments wrapped to three lines under it (review
+   round 2, F7). The panel gets the room to read a change order, the
+   map keeps a fit height of its own, and the footer is one line: the
+   features and problems counts are the story; the milestone badge is
+   decoration here — the NETWORKS button carries it. */
+@media (max-width: 480px) {
+  /* The footer is one line: two short counts at a smaller size fit
+     320 px, and the milestone badge is decoration here — the
+     NETWORKS button carries it. */
+  #statusbar { flex-wrap: nowrap; font-size: 11px; }
+  #statusbar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #readonly { display: none; }
+  /* The panel yields the map room only while it is open: the map
+     keeps its fit height for picking members, and the form reads
+     without a box scrolling inside a box (review round 2, F7). */
+  body.vnet-open #stage { min-height: 200px; }
+  body.vnet-open #panel { max-height: 55vh; }
+}
+
+/* A landscape phone's graph is ~190 px tall, and the legend's words
+   plus its margins eat the room the map needs (review round 2, F3).
+   The swatches carry the scale, the panel carries the numbers: the
+   label words and the slack go. */
+@media (max-height: 480px) {
+  .legend-labels { display: none; }
+  #legend { margin-top: var(--s-1); padding: 2px var(--s-2); }
+}
+
 /* The segmented control's touch targets: the guidelines ask 44 px,
    and a 20 px-tall segment is a weak target (100x shots). Phones get
    it by width; high-DPR screens (a tablet in landscape) by density,
