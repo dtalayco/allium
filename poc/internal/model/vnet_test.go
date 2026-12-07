@@ -127,19 +127,49 @@ func TestValidateVirtualNetworkUniqueness(t *testing.T) {
 	if err := ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken, nil); err != nil {
 		t.Fatalf("same VLAN on another Device should be free: %v", err)
 	}
-	// The same VLAN on the same Device is taken.
+	// The same VLAN on the same Device is taken. blue here holds
+	// only Ethernet8, and red takes Ethernet12: a member another
+	// network holds is its own refusal, and it fires first.
+	blueOne := validVN(t)
+	blueOne.Members = []InterfaceID{{Device: "leaf1", Name: "Ethernet8"}}
 	other.Device = "leaf1"
-	other.Members = []InterfaceID{{Device: "leaf1", Name: "Ethernet8"}}
-	err := ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken, nil)
+	other.Members = []InterfaceID{{Device: "leaf1", Name: "Ethernet12"}}
+	err := ValidateVirtualNetwork(other, []VirtualNetwork{blueOne}, topo, taken, nil)
 	if err == nil || !strings.Contains(err.Error(), "already taken") {
 		t.Fatalf("duplicate VLAN on one Device: got %v", err)
 	}
 	// A free VLAN still refuses a gateway overlapping another's.
 	other.VLANID = 200
 	other.Gateway = gw(t, "10.1.100.128/25")
-	err = ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken, nil)
+	err = ValidateVirtualNetwork(other, []VirtualNetwork{blueOne}, topo, taken, nil)
 	if err == nil {
 		t.Fatal("a free VLAN should still refuse an overlapping gateway, got nil")
+	}
+	// A member another network already holds is refused, naming the
+	// holder (review round 1, F4).
+	other.VLANID = 300
+	other.Gateway = ""
+	other.Members = []InterfaceID{{Device: "leaf1", Name: "Ethernet8"}}
+	err = ValidateVirtualNetwork(other, []VirtualNetwork{blueOne}, topo, taken, nil)
+	if err == nil || !strings.Contains(err.Error(), `already belongs to "blue"`) {
+		t.Fatalf("a held member should be refused by name: got %v", err)
+	}
+	// A duplicated member is refused (F8), and so are the name
+	// shapes the URL and the map cannot carry (F12).
+	dup := validVN(t)
+	dup.Members = append(append([]InterfaceID{}, dup.Members...), dup.Members[0])
+	if err := ValidateVirtualNetwork(dup, nil, topo, taken, nil); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Fatalf("a duplicated member: got %v", err)
+	}
+	long := validVN(t)
+	long.Name = strings.Repeat("x", MaxNameLen+1)
+	if err := ValidateVirtualNetwork(long, nil, topo, taken, nil); err == nil {
+		t.Fatal("an over-long name should be refused")
+	}
+	slashy := validVN(t)
+	slashy.Name = "a/b"
+	if err := ValidateVirtualNetwork(slashy, nil, topo, taken, nil); err == nil {
+		t.Fatal("a name with a slash should be refused")
 	}
 }
 

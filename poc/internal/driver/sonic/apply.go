@@ -88,7 +88,20 @@ func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResul
 		if i < len(steps)-1 {
 			select {
 			case <-callCtx.Done():
-				return out, callCtx.Err()
+				// Stopped mid-plan (a cancel or the budget spent):
+				// the steps that landed are the results, and the
+				// next step is recorded as the failed one, so the
+				// record says exactly where the writes stopped and
+				// no landed step goes unreported (review round 1,
+				// F1 — a closed tab mid-apply used to throw the
+				// prefix away). The top-level error stays nil: the
+				// switch was reached, and a step failure is a
+				// result, not an error.
+				next := steps[i+1]
+				return append(out, vnet.StepResult{
+					Step: next,
+					Err:  fmt.Errorf("sonic device %s: %s: %w", d.id, next.Kind, callCtx.Err()),
+				}), nil
 			case <-time.After(stepInterval):
 			}
 		}

@@ -297,7 +297,14 @@ history per Interface, and Link rates on the event stream every
 curl -N localhost:8080/api/v1/events
 ```
 
-The controller keeps no state across restarts.
+The controller keeps no state across restarts. That has one sharp
+edge worth naming (review round 1, F2): the addresses a create took
+from the member ports live only in that memory, so after a restart a
+delete can restore nothing — the ports stay as the network left them
+— and a fresh create can allocate a VLAN ID the switch still holds.
+Recover a stranded switch the way the milestone note describes
+(`doc/poc-notes/m4-vlan-check.md`: clear the VLAN keys, restart
+vlanmgrd, re-apply the addressing).
 
 To run it elsewhere, `make build` puts `allium` in `bin/`, and
 `allium -h` lists the flags. Any host that can reach the switches'

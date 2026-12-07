@@ -9,6 +9,7 @@ package vnet
 // applied.
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -96,6 +97,28 @@ func (s *Store) Put(e Entry) {
 	defer s.mu.Unlock()
 	c := e
 	s.entries[e.VN.Name] = &c
+}
+
+// Create stores a new entry, refusing when the name or the VLAN ID is
+// already taken — both checked under the one lock the store takes, so
+// two concurrent creates cannot pass the checks together and
+// overwrite each other or land on the same VLAN (review round 1, F9).
+func (s *Store) Create(e Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.entries[e.VN.Name]; ok {
+		return fmt.Errorf("a Virtual Network named %s already exists", e.VN.Name)
+	}
+	if e.VN.VLANID != 0 {
+		for _, o := range s.entries {
+			if o.VN.Device == e.VN.Device && o.VN.VLANID == e.VN.VLANID {
+				return fmt.Errorf("VLAN ID %d is already taken on %s by %q", e.VN.VLANID, e.VN.Device, o.VN.Name)
+			}
+		}
+	}
+	c := e
+	s.entries[e.VN.Name] = &c
+	return nil
 }
 
 // Remove deletes the entry named, reporting whether it was there.

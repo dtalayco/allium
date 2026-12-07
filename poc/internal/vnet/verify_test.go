@@ -92,6 +92,41 @@ func TestVerifyPartiallyApplied(t *testing.T) {
 	}
 }
 
+func TestVerifyPartiallyAppliedDelete(t *testing.T) {
+	// The delete stopped at its second remove-member (review round
+	// 1, F6): the gateway and the first member came off; the VLAN
+	// and the second member stand. The prefix is the intent minus
+	// the landed removals — partially applied, not failed. Before
+	// the replay fix this read failed, because the prefix was
+	// computed from create-kind steps alone.
+	vn := model.VirtualNetwork{
+		Name:    "blue",
+		Device:  "leaf1",
+		VLANID:  100,
+		Members: []model.InterfaceID{{Device: "leaf1", Name: "Ethernet8"}, {Device: "leaf1", Name: "Ethernet12"}},
+		Gateway: "10.1.100.1/24",
+	}
+	e8 := model.InterfaceID{Device: "leaf1", Name: "Ethernet8"}
+	e12 := model.InterfaceID{Device: "leaf1", Name: "Ethernet12"}
+	last := append(allOK(
+		Step{Kind: StepRemoveGateway, VLANID: 100, Prefix: "10.1.100.1/24"},
+		Step{Kind: StepRemoveMember, VLANID: 100, Port: e8},
+	), StepResult{Step: Step{Kind: StepRemoveMember, VLANID: 100, Port: e12}, Err: context.DeadlineExceeded})
+	ob := Observed{
+		VLANExists: true,
+		Members:    []model.InterfaceID{e12},
+		Gateway:    "",
+		Propagated: []model.InterfaceID{e12},
+	}
+	st, d := Verify(vn, ob, last)
+	if st != StatusPartiallyApplied {
+		t.Fatalf("got %s, want partially-applied", st)
+	}
+	if len(d) == 0 {
+		t.Fatal("partially-applied should carry the missing pieces as diffs")
+	}
+}
+
 func TestVerifyFailedLeftover(t *testing.T) {
 	// The apply stopped at the member, but the switch holds a member
 	// that is not in the prefix and not the whole: a failed leftover.

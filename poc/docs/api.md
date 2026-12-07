@@ -33,7 +33,7 @@ allium -switches "leaf1=172.18.0.8:6380 leaf2=..." \
 |---|---|---|
 | `-switches` | none | SONiC switches to manage: space-separated `name=host:port`, the port being each switch's Redis |
 | `-topology` | none | sonic-lab `topology.yml` to use as the Intended topology |
-| `-listen` | `:8080` | Address to serve the API on |
+| `-listen` | `127.0.0.1:8080` | Address to serve the API on. The default binds loopback only; pass `:8080` to serve every interface |
 | `-poll` | `5s` | Poll interval |
 | `-counter-poll` | `1s` | Counter poll interval, per switch |
 | `-history` | `5m` | Counter history to keep per Interface |
@@ -555,7 +555,11 @@ pass, with `diffs` listing each way it differs from the intent:
 `verify_error` says why the latest verification could not read the
 switch; the status then holds from the last one that could.
 `apply_error` says why the last apply attempt never reached the
-switch; the plan then still waits, ready to retry.
+switch; the plan then still waits, ready to retry. A stop partway —
+a failed step, or a client that went away mid-apply — is not an
+`apply_error`: the apply runs on its own budget, the steps that
+landed are recorded in `results` with the failed step last, and the
+status reads `partially-applied`.
 
 ### `GET /api/v1/virtual-networks`
 
@@ -609,9 +613,19 @@ The step order is the one the lab check proved
 off before the port joins a VLAN, because the switch refuses a VLAN
 member on a routed port. A create the intent refuses — a member on a
 fabric Link, a gateway outside 10.0.0.0/8 or overlapping an address
-in use, a VLAN ID already taken on the Device — is 400 with the
-reason, and nothing is stored. An apply never rolls back: it stops at
-the first failed step and the results say what landed.
+in use, a VLAN ID already taken on the Device, a member another
+network already holds, a member listed twice, a name over 64
+characters or carrying `/` — is 400 with the reason, and nothing is
+stored. An apply never rolls back: it stops at the first failed step
+and the results say what landed. A create whose name or VLAN loses a
+race with a concurrent one is 409: the store checks both under one
+lock.
+
+The write endpoints (`POST` create, `POST` apply, `DELETE`) refuse a
+request whose `Origin` is another site's (403), and the create also
+requires `Content-Type: application/json` (415 otherwise): a
+cross-site page cannot reach the write path with a simple request.
+A non-browser client sends no `Origin` and is unaffected.
 
 ### `GET /api/v1/virtual-networks/{name}`
 

@@ -89,19 +89,48 @@ func Verify(vn model.VirtualNetwork, observed Observed, last []StepResult) (Stat
 		}
 		return StatusDrifted, diffs(vn, observed)
 	}
-	// The apply stopped at `failed`: the prefix's VLAN-side effects
-	// are what the switch should hold.
+	// The apply stopped at `failed`: replay the landed steps over the
+	// state before the plan. A create starts from nothing, so the
+	// prefix is what its landed steps added. A delete starts from the
+	// whole intent, so its prefix is the intent minus what its landed
+	// steps took away (review round 1, F6: a delete stopped at its
+	// second remove-member used to read failed, though by this
+	// package's own definition it is partially applied). The
+	// address-side steps (remove/restore-address) leave nothing the
+	// VLAN observation can see; M4 does not read the ports' addresses
+	// back here.
+	wasDelete := false
+	for _, r := range last {
+		switch r.Step.Kind {
+		case StepRemoveGateway, StepRemoveMember, StepDeleteVLAN, StepRestoreAddress:
+			wasDelete = true
+		}
+	}
 	prefixVLAN := false
 	prefixMembers := []model.InterfaceID{}
 	prefixGateway := ""
-	for _, r := range last[:failed] {
-		switch r.Step.Kind {
-		case StepCreateVLAN:
-			prefixVLAN = true
-		case StepAddMember:
-			prefixMembers = append(prefixMembers, r.Step.Port)
-		case StepAddGateway:
-			prefixGateway = r.Step.Prefix
+	if wasDelete {
+		prefixVLAN, prefixMembers, prefixGateway = true, sortIface(vn.Members), vn.Gateway
+		for _, r := range last[:failed] {
+			switch r.Step.Kind {
+			case StepRemoveMember:
+				prefixMembers = slices.DeleteFunc(prefixMembers, func(m model.InterfaceID) bool { return m == r.Step.Port })
+			case StepRemoveGateway:
+				prefixGateway = ""
+			case StepDeleteVLAN:
+				prefixVLAN = false
+			}
+		}
+	} else {
+		for _, r := range last[:failed] {
+			switch r.Step.Kind {
+			case StepCreateVLAN:
+				prefixVLAN = true
+			case StepAddMember:
+				prefixMembers = append(prefixMembers, r.Step.Port)
+			case StepAddGateway:
+				prefixGateway = r.Step.Prefix
+			}
 		}
 	}
 	prefix := observed.VLANExists == prefixVLAN &&

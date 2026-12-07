@@ -72,3 +72,21 @@ func TestStoreListSorted(t *testing.T) {
 		t.Errorf("List = %v, want blue then green", got)
 	}
 }
+
+func TestStoreCreateRefusesClashes(t *testing.T) {
+	// Create checks the name and the VLAN under one lock (review
+	// round 1, F9): two racing creates cannot both land.
+	s := NewStore()
+	if err := s.Create(Entry{VN: model.VirtualNetwork{Name: "blue", Device: "leaf1", VLANID: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Create(Entry{VN: model.VirtualNetwork{Name: "blue", Device: "leaf1", VLANID: 3}}); err == nil {
+		t.Error("a second create under the same name was accepted")
+	}
+	if err := s.Create(Entry{VN: model.VirtualNetwork{Name: "red", Device: "leaf1", VLANID: 2}}); err == nil {
+		t.Error("a VLAN already taken on the Device was accepted")
+	}
+	if err := s.Create(Entry{VN: model.VirtualNetwork{Name: "red", Device: "leaf2", VLANID: 2}}); err != nil {
+		t.Errorf("leaf2's VLAN 2 is another Device's: %v", err)
+	}
+}

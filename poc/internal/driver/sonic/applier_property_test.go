@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/dtalayco/allium/poc/internal/driver/sonic"
 	"github.com/dtalayco/allium/poc/internal/model"
@@ -408,6 +409,34 @@ func TestPropertySystemLiveness(t *testing.T) {
 			if r.Step.Kind != plan.Steps[i].Kind {
 				t.Errorf("failCmd %q: result %d is %q, want %q", c.failCmd, i, r.Step.Kind, plan.Steps[i].Kind)
 			}
+		}
+	}
+	// A cancel mid-plan (review round 1, F1 — the operator closes the
+	// tab during the paced apply): the steps that landed are the
+	// results and the next step is the failed one, with no top-level
+	// error. The record says exactly where the writes stopped, and no
+	// landed step goes unreported.
+	{
+		s := propSeed(t)
+		d := propDriver(t, s)
+		cctx, cancel := context.WithCancel(context.Background())
+		go func() { time.Sleep(50 * time.Millisecond); cancel() }()
+		results, err := d.Apply(cctx, plan.Steps)
+		cancel()
+		if err != nil {
+			t.Errorf("a cancelled apply reported a top-level error %v, want the stop in the results", err)
+		}
+		if len(results) != 2 {
+			t.Fatalf("a cancelled apply returned %d results, want the landed step plus the failed one", len(results))
+		}
+		if !results[0].OK {
+			t.Errorf("result 0 %+v failed before the cancel", results[0])
+		}
+		if results[1].OK || results[1].Err == nil {
+			t.Errorf("result 1 %+v is not the failed step", results[1])
+		}
+		if results[1].Step.Kind != plan.Steps[1].Kind {
+			t.Errorf("result 1 is %q, want the plan's step 1 %q", results[1].Step.Kind, plan.Steps[1].Kind)
 		}
 	}
 }

@@ -11,7 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
+	"strings"
 )
+
+// MaxNameLen is the longest a Virtual Network's name may be. The name
+// becomes a URL path segment and a label on the map; a wall of text
+// in either is not a name (review round 1, F12).
+const MaxNameLen = 64
 
 // InterfaceAddress is one prefix on one Interface, as the switch
 // holds it in its INTERFACE table: the key carries the host address
@@ -84,10 +91,18 @@ func subnetsOverlap(a, b string) bool {
 // every subnet already in use on the fabric (switch-port addresses
 // and other gateways), and hosts names the Host Devices, which the
 // topology does not mark on its own. A gateway that overlaps a taken
-// subnet is not allocatable.
+// subnet is not allocatable. A member belongs to at most one network
+// in the set and is listed once; the name is at most MaxNameLen
+// characters and carries no "/" (review round 1, F4, F8, F12).
 func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topology, taken []string, hosts []DeviceID) error {
 	if vn.Name == "" {
 		return errors.New("virtual network has empty name")
+	}
+	if len(vn.Name) > MaxNameLen {
+		return fmt.Errorf("virtual network name is %d characters, the limit is %d", len(vn.Name), MaxNameLen)
+	}
+	if strings.Contains(vn.Name, "/") {
+		return fmt.Errorf("virtual network name %q contains %q: the name is a URL path segment", vn.Name, "/")
 	}
 	if vn.Device == "" {
 		return fmt.Errorf("virtual network %q has empty device", vn.Name)
@@ -108,6 +123,24 @@ func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topol
 		if peer, ok := topo.Peer(m); ok {
 			if !isHost(peer.Device, hosts) {
 				return fmt.Errorf("virtual network %q member %s is on a fabric Link, not host-facing", vn.Name, m)
+			}
+		}
+	}
+	// A member belongs to one network (review round 1, F4): a second
+	// network taking the same port would write a second untagged
+	// membership, and deleting the first would put an address back on
+	// a port that is still a member. A duplicated member never reads
+	// applied either (F8): the plan would add it twice and the
+	// switch deduplicates.
+	seen := map[InterfaceID]bool{}
+	for _, m := range vn.Members {
+		if seen[m] {
+			return fmt.Errorf("virtual network %q lists member %s twice", vn.Name, m)
+		}
+		seen[m] = true
+		for _, o := range set {
+			if o.Name != vn.Name && slices.Contains(o.Members, m) {
+				return fmt.Errorf("virtual network %q member %s already belongs to %q", vn.Name, m, o.Name)
 			}
 		}
 	}

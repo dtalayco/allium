@@ -87,6 +87,9 @@ func postJSON(t *testing.T, srv *httptest.Server, path string, body any) *http.R
 	t.Helper()
 	var resp *http.Response
 	var err error
+	// The write path requires the JSON content type on a create with
+	// a body (review round 1, F5); a bodyless POST (apply) needs no
+	// type, and no Origin means a non-browser client.
 	if body == nil {
 		resp, err = srv.Client().Post(srv.URL+path, http.MethodPost, nil)
 	} else {
@@ -94,7 +97,12 @@ func postJSON(t *testing.T, srv *httptest.Server, path string, body any) *http.R
 		if merr != nil {
 			t.Fatal(merr)
 		}
-		resp, err = srv.Client().Post(srv.URL+path, http.MethodPost, bytes.NewReader(b))
+		req, rerr := http.NewRequest(http.MethodPost, srv.URL+path, bytes.NewReader(b))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err = srv.Client().Do(req)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -245,6 +253,9 @@ func TestVNetCreateValidation(t *testing.T) {
 		{"bad VLAN ID", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}, VLANID: 5000}, http.StatusBadRequest, "VLAN ID 5000"},
 		{"VLAN 1", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}, VLANID: 1}, http.StatusBadRequest, "want 2..4094"},
 		{"unknown device", createBlue{Name: "blue", Device: "leaf9", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}}, http.StatusServiceUnavailable, "no Driver"},
+		{"name too long", createBlue{Name: strings.Repeat("x", 65), Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}}, http.StatusBadRequest, "limit is 64"},
+		{"name with a slash", createBlue{Name: "a/b", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}}, http.StatusBadRequest, "URL path segment"},
+		{"member listed twice", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8"), ifc("leaf1", "Ethernet8")}}, http.StatusBadRequest, "twice"},
 	}
 	vn := newVNetNet(t)
 	srv := vn.server(t)
@@ -278,18 +289,23 @@ func TestVNetCreateValidation(t *testing.T) {
 	resp = postJSON(t, srv, "/api/v1/virtual-networks", overlap)
 	wantStatus(t, resp, http.StatusConflict)
 
+	// VLAN IDs allocate per Device: "overlap" holds 2 on leaf1, so
+	// this one on leaf2 still lands on 2. (A member another network
+	// holds, and an explicitly taken VLAN ID, are their own refusals:
+	// TestVNetCreateMemberTaken and the precondition property cover
+	// them — the fixture gives each leaf one host-facing port.)
 	taken := blueCreate()
 	taken.Name = "taken"
+	taken.Device = "leaf2"
+	taken.Members = []model.InterfaceID{ifc("leaf2", "Ethernet8")}
 	taken.Gateway = "10.3.0.1/24"
-	taken.VLANID = 100
 	resp = postJSON(t, srv, "/api/v1/virtual-networks", taken)
 	wantStatus(t, resp, http.StatusCreated)
-	clash := blueCreate()
-	clash.Name = "clash"
-	clash.Gateway = "10.4.0.1/24"
-	clash.VLANID = 100
-	resp = postJSON(t, srv, "/api/v1/virtual-networks", clash)
-	wantStatus(t, resp, http.StatusBadRequest)
+	var stored api.VNetCreateResponse
+	_ = json.NewDecoder(resp.Body).Decode(&stored)
+	if stored.VirtualNetwork.VLANID != 2 {
+		t.Errorf("leaf2 allocated VLAN %d, want 2: leaf1's 2 is another Device's", stored.VirtualNetwork.VLANID)
+	}
 }
 
 func TestVNetApplyStopsAtAFailedStep(t *testing.T) {
@@ -398,4 +414,77 @@ func equalKinds(got, want []vnet.StepKind) bool {
 		}
 	}
 	return true
+}
+
+// TestVNetCreateMemberTaken: a member another network already holds
+// is refused (review round 1, F4) — the second membership would
+// half-apply, and deleting the first would put an address back on a
+// port that is still a member.
+func TestVNetCreateMemberTaken(t *testing.T) {
+	vn := newVNetNet(t)
+	srv := vn.server(t)
+	resp := postJSON(t, srv, "/api/v1/virtual-networks", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}, Gateway: "10.1.100.1/24"})
+	wantStatus(t, resp, http.StatusCreated)
+	resp = postJSON(t, srv, "/api/v1/virtual-networks", createBlue{Name: "red", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}})
+	wantStatus(t, resp, http.StatusBadRequest)
+	var errResp api.ErrorResponse
+	_ = json.NewDecoder(resp.Body).Decode(&errResp)
+	if !strings.Contains(errResp.Error, "already belongs to") {
+		t.Errorf("error %q does not name the holder", errResp.Error)
+	}
+}
+
+// TestVNetWriteGuards: the write path refuses a foreign Origin (403)
+// and a create without the JSON content type (415) — a cross-site
+// page cannot reach the switch with a simple request (review round
+// 1, F5). Requests without an Origin (curl, the lab scripts) pass.
+func TestVNetWriteGuards(t *testing.T) {
+	vn := newVNetNet(t)
+	srv := vn.server(t)
+
+	t.Run("foreign origin on create", func(t *testing.T) {
+		b, _ := json.Marshal(createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}})
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/virtual-networks", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "https://evil.example")
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		wantStatus(t, resp, http.StatusForbidden)
+	})
+
+	t.Run("foreign origin on apply", func(t *testing.T) {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/virtual-networks/blue/apply", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", "https://evil.example")
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		wantStatus(t, resp, http.StatusForbidden)
+	})
+
+	t.Run("create without the JSON content type", func(t *testing.T) {
+		b, _ := json.Marshal(createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}})
+		resp, err := srv.Client().Post(srv.URL+"/api/v1/virtual-networks", http.MethodPost, bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		wantStatus(t, resp, http.StatusUnsupportedMediaType)
+	})
+
+	// The guards did not store anything.
+	list := decode[api.VNetListResponse](t, mustGet(t, srv, "/api/v1/virtual-networks"))
+	if len(list.VirtualNetworks) != 0 {
+		t.Errorf("the guarded requests stored %d networks", len(list.VirtualNetworks))
+	}
 }

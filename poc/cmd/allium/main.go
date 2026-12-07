@@ -73,7 +73,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("allium", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print version and exit")
-	listen := fs.String("listen", ":8080", "`address` to serve the API on")
+	// The default binds loopback only (review round 1, F5): the API
+	// is a control path, and a POC on a shared network should not
+	// answer every interface by default. Pass -listen :8080 to serve
+	// the LAN as before.
+	listen := fs.String("listen", "127.0.0.1:8080", "`address` to serve the API on")
 	interval := fs.Duration("poll", poller.DefaultInterval, "topology poll `interval`")
 	counterInterval := fs.Duration("counter-poll", telemetry.DefaultInterval, "counter poll `interval`, per switch")
 	history := fs.Duration("history", telemetry.DefaultHistory, "how much counter `history` to keep per Interface")

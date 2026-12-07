@@ -14,6 +14,7 @@ package vnet
 import (
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/dtalayco/allium/poc/internal/model"
@@ -181,6 +182,10 @@ func TestPropertyPlanState(t *testing.T) {
 	}
 }
 
+func namedVN(name string) model.VirtualNetwork {
+	return model.VirtualNetwork{Name: name, Device: "leaf1", VLANID: 2, Members: m("Ethernet8")}
+}
+
 func in(list []model.InterfaceID, id model.InterfaceID) bool {
 	for _, x := range list {
 		if x == id {
@@ -235,6 +240,10 @@ func TestPropertyPlanPrecondition(t *testing.T) {
 		{"VLAN already taken on the Device", planVNet(one, "", 7), []model.VirtualNetwork{{Name: "other", Device: "leaf1", VLANID: 7, Members: m("Ethernet0")}}, topo},
 		{"gateway outside the advertised pool", planVNet(one, "192.168.1.1/24", 0), nil, topo},
 		{"gateway overlapping an in-use subnet", planVNet(one, "10.1.1.5/24", 0), nil, topo},
+		{"member another network holds", planVNet(one, "", 2), []model.VirtualNetwork{{Name: "other", Device: "leaf1", VLANID: 7, Members: m("Ethernet8")}}, topo},
+		{"member listed twice", planVNet([]model.InterfaceID{port8, port8}, "", 0), nil, topo},
+		{"name over the limit", namedVN(strings.Repeat("x", model.MaxNameLen+1)), nil, topo},
+		{"name with a slash", namedVN("a/b"), nil, topo},
 	}
 	for _, r := range refusals {
 		// takenSubnets derives the in-use subnets from current; pass the

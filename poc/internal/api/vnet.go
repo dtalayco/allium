@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dtalayco/allium/poc/internal/model"
@@ -183,6 +184,18 @@ func (s *Server) vnetCreate(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusServiceUnavailable, "the controller has no Intended topology")
 		return
 	}
+	if !s.sameOrigin(w, r) {
+		return
+	}
+	// A cross-site page cannot reach the write path with a simple
+	// request (review round 1, F5): a no-cors POST carries no JSON
+	// content type, and a form body is not JSON either.
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(ct), "application/json") {
+		s.writeError(w, http.StatusUnsupportedMediaType, "the request must carry Content-Type: application/json")
+		return
+	}
+	// The body is small data: cap it before decoding (F12).
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var req createVNetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.writeError(w, http.StatusBadRequest, "request body: "+err.Error())
@@ -227,13 +240,36 @@ func (s *Server) vnetCreate(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.vnet.Put(vnet.Entry{VN: stored, Pending: &plan, Status: vnet.StatusPending, UpdatedAt: time.Now()})
+	// The name and the VLAN are checked against the store under one
+	// lock (F9): two creates racing here cannot both land.
+	if err := s.vnet.Create(vnet.Entry{VN: stored, Pending: &plan, Status: vnet.StatusPending, UpdatedAt: time.Now()}); err != nil {
+		s.writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	s.write(w, http.StatusCreated, VNetCreateResponse{VirtualNetwork: stored, Plan: plan})
+}
+
+// sameOrigin reports whether the request may write: a browser sends
+// Origin on every cross-origin request and on same-origin POSTs and
+// DELETEs; a foreign Origin is another site's page reaching the API
+// (review round 1, F5). An empty Origin is a non-browser client (the
+// CLI, curl, the lab scripts), which the binding already bounds. It
+// writes the refusal and reports false.
+func (s *Server) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || origin == "http://"+r.Host || origin == "https://"+r.Host {
+		return true
+	}
+	s.writeError(w, http.StatusForbidden, "cross-origin request: the API serves "+r.Host+" only")
+	return false
 }
 
 // vnetDelete serves DELETE /virtual-networks/{name}. It returns the
 // delete plan; a separate apply removes the network.
 func (s *Server) vnetDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.sameOrigin(w, r) {
+		return
+	}
 	name := r.PathValue("name")
 	e, ok := s.vnet.Get(name)
 	if !ok {
@@ -261,6 +297,9 @@ func (s *Server) vnetDelete(w http.ResponseWriter, r *http.Request) {
 // step, verifies what landed, and reports the results. A delete that
 // lands whole removes the network.
 func (s *Server) vnetApply(w http.ResponseWriter, r *http.Request) {
+	if !s.sameOrigin(w, r) {
+		return
+	}
 	name := r.PathValue("name")
 	e, ok := s.vnet.Get(name)
 	if !ok {
@@ -278,7 +317,14 @@ func (s *Server) vnetApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plan := *e.Pending
-	results, err := d.Apply(r.Context(), plan.Steps)
+	// The apply outlives the request (review round 1, F1): a browser
+	// that closes the tab or reloads mid-apply must not leave the
+	// switch half-written with no record of what landed. The driver's
+	// own budget still bounds the writes, and a stop mid-plan comes
+	// back as results with the failed step, so FinishApply records
+	// exactly what the switch holds.
+	applyCtx := context.WithoutCancel(r.Context())
+	results, err := d.Apply(applyCtx, plan.Steps)
 	removed := e.PendingDelete && err == nil && allApplied(results, len(plan.Steps))
 	s.vnet.FinishApply(name, results, removed, applyErrText(err))
 
