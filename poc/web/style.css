@@ -601,7 +601,7 @@ main {
   /* The footer is one line: two short counts at a smaller size fit
      320 px, and the milestone badge is decoration here — the
      NETWORKS button carries it. */
-  #statusbar { flex-wrap: nowrap; font-size: 11px; }
+  #statusbar { flex-wrap: nowrap; }
   #statusbar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #readonly { display: none; }
   /* The panel yields the map room only while it is open: the map
