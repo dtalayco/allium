@@ -1,0 +1,760 @@
+# evidence captured 2026-12-07T20:50:34Z by vn-matrix.sh
+
+== leaf1 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf1 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf1 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "connected", distance 0, metric 0, best
+  Last update 00:00:58 ago
+  Flags: Selected Offloaded 
+  Status: Installed 
+  * directly connected, Vlan2, weight 1
+
+
+== leaf1 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf1 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 607
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  Local
+    0.0.0.0 from 0.0.0.0 (172.18.0.4)
+      Origin incomplete, metric 0, weight 32768, valid, sourced, best (First path received)
+      Last update: Mon Dec  7 20:50:40 2026
+
+== leaf1 APPL_DB route keys for 10.2.100.0/24
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.2.100.0/24*' | head -5
+ROUTE_TABLE:10.2.100.0/24
+
+== leaf1 route for 10.2.100.0/24 (vtysh)
+$ docker exec sonic-leaf1 vtysh -c show ip route 10.2.100.0/24
+Routing entry for 10.2.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:50 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf1 BGP for 10.2.100.0/24
+$ docker exec sonic-leaf1 vtysh -c show ip bgp 10.2.100.0/24
+BGP routing table entry for 10.2.100.0/24, version 610
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65101
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:50:48 2026
+  65001 65101
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:50:48 2026
+
+== leaf2 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf2 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf2 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf2 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:58 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf2 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf2 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 733
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:50:41 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:50:41 2026
+
+== leaf2 APPL_DB route keys for 10.2.100.0/24
+$ docker exec sonic-leaf2 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.2.100.0/24*' | head -5
+ROUTE_TABLE:10.2.100.0/24
+
+== leaf2 route for 10.2.100.0/24 (vtysh)
+$ docker exec sonic-leaf2 vtysh -c show ip route 10.2.100.0/24
+Routing entry for 10.2.100.0/24
+  Known via "connected", distance 0, metric 0, best
+  Last update 00:00:50 ago
+  Flags: Selected Offloaded 
+  Status: Installed 
+  * directly connected, Vlan2, weight 1
+
+
+== leaf2 BGP for 10.2.100.0/24
+$ docker exec sonic-leaf2 vtysh -c show ip bgp 10.2.100.0/24
+BGP routing table entry for 10.2.100.0/24, version 736
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  Local
+    0.0.0.0 from 0.0.0.0 (172.18.0.10)
+      Origin incomplete, metric 0, weight 32768, valid, sourced, best (First path received)
+      Last update: Mon Dec  7 20:50:49 2026
+
+== leaf3 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf3 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf3 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf3 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:58 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf3 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf3 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 1088
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:50:41 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:50:41 2026
+
+== leaf3 APPL_DB route keys for 10.2.100.0/24
+$ docker exec sonic-leaf3 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.2.100.0/24*' | head -5
+ROUTE_TABLE:10.2.100.0/24
+
+== leaf3 route for 10.2.100.0/24 (vtysh)
+$ docker exec sonic-leaf3 vtysh -c show ip route 10.2.100.0/24
+Routing entry for 10.2.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:50 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf3 BGP for 10.2.100.0/24
+$ docker exec sonic-leaf3 vtysh -c show ip bgp 10.2.100.0/24
+BGP routing table entry for 10.2.100.0/24, version 1093
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65101
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:50:49 2026
+  65001 65101
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:50:49 2026
+
+== leaf4 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf4 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf4 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf4 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:58 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf4 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf4 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 1088
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:50:41 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:50:41 2026
+
+== leaf4 APPL_DB route keys for 10.2.100.0/24
+$ docker exec sonic-leaf4 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.2.100.0/24*' | head -5
+ROUTE_TABLE:10.2.100.0/24
+
+== leaf4 route for 10.2.100.0/24 (vtysh)
+$ docker exec sonic-leaf4 vtysh -c show ip route 10.2.100.0/24
+Routing entry for 10.2.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:50 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf4 BGP for 10.2.100.0/24
+$ docker exec sonic-leaf4 vtysh -c show ip bgp 10.2.100.0/24
+BGP routing table entry for 10.2.100.0/24, version 1093
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65101
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:50:49 2026
+  65001 65101
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:50:49 2026
+
+== host5 neighbors (the ARP behind the routed cells)
+$ docker exec host5 ip neigh
+10.3.1.1 dev eth1 lladdr 7e:c4:eb:38:7e:9d REACHABLE 
+fe80::7cc4:ebff:fe38:7e9d dev eth1 lladdr 7e:c4:eb:38:7e:9d router STALE 
+fd00:0:3:1::1 dev eth1 lladdr 7e:c4:eb:38:7e:9d router DELAY 
+
+== leaf1 VLAN neighbors (NEIGH_TABLE, the ARP behind the inside cells)
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys "NEIGH_TABLE:Vlan*"
+NEIGH_TABLE:Vlan2:10.1.100.3
+NEIGH_TABLE:Vlan2:10.1.100.2
+
+== leaf1 APPL_DB route keys for 10.1.200.0/24
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.200.0/24*' | head -5
+ROUTE_TABLE:10.1.200.0/24
+
+== leaf1 route for 10.1.200.0/24 (vtysh)
+$ docker exec sonic-leaf1 vtysh -c show ip route 10.1.200.0/24
+Routing entry for 10.1.200.0/24
+  Known via "connected", distance 0, metric 0, best
+  Last update 00:00:17 ago
+  Flags: Selected Offloaded 
+  Status: Installed 
+  * directly connected, Vlan2, weight 1
+
+
+== leaf1 BGP for 10.1.200.0/24
+$ docker exec sonic-leaf1 vtysh -c show ip bgp 10.1.200.0/24
+BGP routing table entry for 10.1.200.0/24, version 618
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  Local
+    0.0.0.0 from 0.0.0.0 (172.18.0.4)
+      Origin incomplete, metric 0, weight 32768, valid, sourced, best (First path received)
+      Last update: Mon Dec  7 20:51:58 2026
+
+== leaf1 APPL_DB route keys for 10.1.2.0/24
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.2.0/24*' | head -5
+ROUTE_TABLE:10.1.2.0/24
+
+== leaf1 route for 10.1.2.0/24 (vtysh)
+$ docker exec sonic-leaf1 vtysh -c show ip route 10.1.2.0/24
+Routing entry for 10.1.2.0/24
+  Known via "connected", distance 0, metric 0, best
+  Last update 00:00:31 ago
+  Flags: Selected Offloaded 
+  Status: Installed 
+  * directly connected, Ethernet12, weight 1
+
+
+== leaf1 BGP for 10.1.2.0/24
+$ docker exec sonic-leaf1 vtysh -c show ip bgp 10.1.2.0/24
+BGP routing table entry for 10.1.2.0/24, version 612
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  Local
+    0.0.0.0 from 0.0.0.0 (172.18.0.4)
+      Origin incomplete, metric 0, weight 32768, valid, sourced, best (First path received)
+      Last update: Mon Dec  7 20:51:44 2026
+
+== leaf2 APPL_DB route keys for 10.1.200.0/24
+$ docker exec sonic-leaf2 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.200.0/24*' | head -5
+ROUTE_TABLE:10.1.200.0/24
+
+== leaf2 route for 10.1.200.0/24 (vtysh)
+$ docker exec sonic-leaf2 vtysh -c show ip route 10.1.200.0/24
+Routing entry for 10.1.200.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:17 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf2 BGP for 10.1.200.0/24
+$ docker exec sonic-leaf2 vtysh -c show ip bgp 10.1.200.0/24
+BGP routing table entry for 10.1.200.0/24, version 744
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:51:58 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:51:58 2026
+
+== leaf2 APPL_DB route keys for 10.1.2.0/24
+$ docker exec sonic-leaf2 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.2.0/24*' | head -5
+ROUTE_TABLE:10.1.2.0/24
+
+== leaf2 route for 10.1.2.0/24 (vtysh)
+$ docker exec sonic-leaf2 vtysh -c show ip route 10.1.2.0/24
+Routing entry for 10.1.2.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:31 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf2 BGP for 10.1.2.0/24
+$ docker exec sonic-leaf2 vtysh -c show ip bgp 10.1.2.0/24
+BGP routing table entry for 10.1.2.0/24, version 738
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:51:44 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:51:44 2026
+
+== leaf3 APPL_DB route keys for 10.1.200.0/24
+$ docker exec sonic-leaf3 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.200.0/24*' | head -5
+ROUTE_TABLE:10.1.200.0/24
+
+== leaf3 route for 10.1.200.0/24 (vtysh)
+$ docker exec sonic-leaf3 vtysh -c show ip route 10.1.200.0/24
+Routing entry for 10.1.200.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:17 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf3 BGP for 10.1.200.0/24
+$ docker exec sonic-leaf3 vtysh -c show ip bgp 10.1.200.0/24
+BGP routing table entry for 10.1.200.0/24, version 1104
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:51:58 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:51:58 2026
+
+== leaf3 APPL_DB route keys for 10.1.2.0/24
+$ docker exec sonic-leaf3 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.2.0/24*' | head -5
+ROUTE_TABLE:10.1.2.0/24
+
+== leaf3 route for 10.1.2.0/24 (vtysh)
+$ docker exec sonic-leaf3 vtysh -c show ip route 10.1.2.0/24
+Routing entry for 10.1.2.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:31 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf3 BGP for 10.1.2.0/24
+$ docker exec sonic-leaf3 vtysh -c show ip bgp 10.1.2.0/24
+BGP routing table entry for 10.1.2.0/24, version 1096
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:51:43 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:51:43 2026
+
+== leaf4 APPL_DB route keys for 10.1.200.0/24
+$ docker exec sonic-leaf4 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.200.0/24*' | head -5
+ROUTE_TABLE:10.1.200.0/24
+
+== leaf4 route for 10.1.200.0/24 (vtysh)
+$ docker exec sonic-leaf4 vtysh -c show ip route 10.1.200.0/24
+Routing entry for 10.1.200.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:18 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf4 BGP for 10.1.200.0/24
+$ docker exec sonic-leaf4 vtysh -c show ip bgp 10.1.200.0/24
+BGP routing table entry for 10.1.200.0/24, version 1104
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:51:57 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:51:57 2026
+
+== leaf4 APPL_DB route keys for 10.1.2.0/24
+$ docker exec sonic-leaf4 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.2.0/24*' | head -5
+ROUTE_TABLE:10.1.2.0/24
+
+== leaf4 route for 10.1.2.0/24 (vtysh)
+$ docker exec sonic-leaf4 vtysh -c show ip route 10.1.2.0/24
+Routing entry for 10.1.2.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:32 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf4 BGP for 10.1.2.0/24
+$ docker exec sonic-leaf4 vtysh -c show ip bgp 10.1.2.0/24
+BGP routing table entry for 10.1.2.0/24, version 1096
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:51:43 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:51:43 2026
+
+== host5 neighbors (the ARP behind the routed cells)
+$ docker exec host5 ip neigh
+10.3.1.1 dev eth1 lladdr 7e:c4:eb:38:7e:9d DELAY 
+fe80::7cc4:ebff:fe38:7e9d dev eth1 lladdr 7e:c4:eb:38:7e:9d router REACHABLE 
+fd00:0:3:1::1 dev eth1 lladdr 7e:c4:eb:38:7e:9d router STALE 
+
+== leaf1 VLAN neighbors (NEIGH_TABLE, the ARP behind the inside cells)
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys "NEIGH_TABLE:Vlan*"
+NEIGH_TABLE:Vlan2:10.1.200.2
+
+== leaf1 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf1 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf1 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "connected", distance 0, metric 0, best
+  Last update 00:00:17 ago
+  Flags: Selected Offloaded 
+  Status: Installed 
+  * directly connected, Vlan2, weight 1
+
+
+== leaf1 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf1 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 622
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  Local
+    0.0.0.0 from 0.0.0.0 (172.18.0.4)
+      Origin incomplete, metric 0, weight 32768, valid, sourced, best (First path received)
+      Last update: Mon Dec  7 20:52:24 2026
+
+== leaf1 APPL_DB route keys for 10.1.150.0/24
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.150.0/24*' | head -5
+ROUTE_TABLE:10.1.150.0/24
+
+== leaf1 route for 10.1.150.0/24 (vtysh)
+$ docker exec sonic-leaf1 vtysh -c show ip route 10.1.150.0/24
+Routing entry for 10.1.150.0/24
+  Known via "connected", distance 0, metric 0, best
+  Last update 00:00:13 ago
+  Flags: Selected Offloaded 
+  Status: Installed 
+  * directly connected, Vlan3, weight 1
+
+
+== leaf1 BGP for 10.1.150.0/24
+$ docker exec sonic-leaf1 vtysh -c show ip bgp 10.1.150.0/24
+BGP routing table entry for 10.1.150.0/24, version 624
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  Local
+    0.0.0.0 from 0.0.0.0 (172.18.0.4)
+      Origin incomplete, metric 0, weight 32768, valid, sourced, best (First path received)
+      Last update: Mon Dec  7 20:52:28 2026
+
+== leaf2 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf2 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf2 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf2 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:17 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf2 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf2 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 748
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:52:24 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:52:24 2026
+
+== leaf2 APPL_DB route keys for 10.1.150.0/24
+$ docker exec sonic-leaf2 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.150.0/24*' | head -5
+ROUTE_TABLE:10.1.150.0/24
+
+== leaf2 route for 10.1.150.0/24 (vtysh)
+$ docker exec sonic-leaf2 vtysh -c show ip route 10.1.150.0/24
+Routing entry for 10.1.150.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:13 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf2 BGP for 10.1.150.0/24
+$ docker exec sonic-leaf2 vtysh -c show ip bgp 10.1.150.0/24
+BGP routing table entry for 10.1.150.0/24, version 750
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:52:28 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:52:28 2026
+
+== leaf3 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf3 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf3 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf3 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:17 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf3 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf3 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 1110
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:52:24 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:52:24 2026
+
+== leaf3 APPL_DB route keys for 10.1.150.0/24
+$ docker exec sonic-leaf3 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.150.0/24*' | head -5
+ROUTE_TABLE:10.1.150.0/24
+
+== leaf3 route for 10.1.150.0/24 (vtysh)
+$ docker exec sonic-leaf3 vtysh -c show ip route 10.1.150.0/24
+Routing entry for 10.1.150.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:13 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf3 BGP for 10.1.150.0/24
+$ docker exec sonic-leaf3 vtysh -c show ip bgp 10.1.150.0/24
+BGP routing table entry for 10.1.150.0/24, version 1113
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:52:27 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:52:27 2026
+
+== leaf4 APPL_DB route keys for 10.1.100.0/24
+$ docker exec sonic-leaf4 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.100.0/24*' | head -5
+ROUTE_TABLE:10.1.100.0/24
+
+== leaf4 route for 10.1.100.0/24 (vtysh)
+$ docker exec sonic-leaf4 vtysh -c show ip route 10.1.100.0/24
+Routing entry for 10.1.100.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:18 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf4 BGP for 10.1.100.0/24
+$ docker exec sonic-leaf4 vtysh -c show ip bgp 10.1.100.0/24
+BGP routing table entry for 10.1.100.0/24, version 1110
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:52:23 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:52:23 2026
+
+== leaf4 APPL_DB route keys for 10.1.150.0/24
+$ docker exec sonic-leaf4 sh -c sonic-db-cli APPL_DB keys 'ROUTE_TABLE:10.1.150.0/24*' | head -5
+ROUTE_TABLE:10.1.150.0/24
+
+== leaf4 route for 10.1.150.0/24 (vtysh)
+$ docker exec sonic-leaf4 vtysh -c show ip route 10.1.150.0/24
+Routing entry for 10.1.150.0/24
+  Known via "bgp", distance 20, metric 0, best
+  Last update 00:00:14 ago
+  Flags: Recursion Selected Offloaded 
+  Status: Installed 
+  * fe80::b081:6aff:fe2c:fc2a, via Ethernet4, weight 1
+  * fe80::e06b:90ff:fede:d6cd, via Ethernet0, weight 1
+
+
+== leaf4 BGP for 10.1.150.0/24
+$ docker exec sonic-leaf4 vtysh -c show ip bgp 10.1.150.0/24
+BGP routing table entry for 10.1.150.0/24, version 1113
+Paths: (2 available, best #1, table default)
+  Advertised to peers:
+  Ethernet0 Ethernet4
+  65000 65100
+    fe80::e06b:90ff:fede:d6cd from Ethernet0 (172.18.0.14)
+    (fe80::e06b:90ff:fede:d6cd) (used)
+      Origin incomplete, valid, external, multipath, best (Router ID)
+      Last update: Mon Dec  7 20:52:27 2026
+  65001 65100
+    fe80::b081:6aff:fe2c:fc2a from Ethernet4 (172.18.0.15)
+    (fe80::b081:6aff:fe2c:fc2a) (used)
+      Origin incomplete, valid, external, multipath
+      Last update: Mon Dec  7 20:52:27 2026
+
+== host5 neighbors (the ARP behind the routed cells)
+$ docker exec host5 ip neigh
+10.3.1.1 dev eth1 lladdr 7e:c4:eb:38:7e:9d REACHABLE 
+fe80::7cc4:ebff:fe38:7e9d dev eth1 lladdr 7e:c4:eb:38:7e:9d router STALE 
+fd00:0:3:1::1 dev eth1 lladdr 7e:c4:eb:38:7e:9d router STALE 
+
+== leaf1 VLAN neighbors (NEIGH_TABLE, the ARP behind the inside cells)
+$ docker exec sonic-leaf1 sh -c sonic-db-cli APPL_DB keys "NEIGH_TABLE:Vlan*"
+NEIGH_TABLE:Vlan2:10.1.100.2
+NEIGH_TABLE:Vlan3:10.1.150.2
+

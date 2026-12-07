@@ -1,0 +1,83 @@
+== controller on :8080
+== pre-cleaning: leftovers through the controller, orphans printed
+== scene A: two VLANs at once, one per leaf
+== create matred on leaf1 (gateway 10.1.100.1/24, VLAN allocated)
+== apply matred (paced, one second per step)
+  status: applied - 8 steps ok
+== readdress the member hosts of matred
+  host1 eth1 10.1.100.2/24 via 10.1.100.1
+  host2 eth1 10.1.100.3/24 via 10.1.100.1
+==   host1 eth1 10.1.100.2
+==   host2 eth1 10.1.100.3
+== create matblue on leaf2 (gateway 10.2.100.1/24, VLAN allocated)
+== apply matblue (paced, one second per step)
+  status: applied - 8 steps ok
+== readdress the member hosts of matblue
+  host3 eth1 10.2.100.2/24 via 10.2.100.1
+  host4 eth1 10.2.100.3/24 via 10.2.100.1
+==   host3 eth1 10.2.100.2
+==   host4 eth1 10.2.100.3
+== the matrix, scene A
+  CELL                   FROM     TO               RESULT   LOSS
+  inside-red-fwd         host1    10.1.100.3       pass     0%
+  inside-red-rev         host2    10.1.100.2       pass     0%
+  inside-blue-fwd        host3    10.2.100.3       pass     0%
+  inside-blue-rev        host4    10.2.100.2       pass     0%
+  to-gw-red              host1    10.1.100.1       pass     0%
+  to-gw-blue             host3    10.2.100.1       pass     0%
+  routed-member-red      host5    10.1.100.3       pass     0%
+  routed-member-blue     host7    10.2.100.3       pass     0%
+  routed-gw-red          host5    10.1.100.1       pass     0%
+  routed-gw-blue         host7    10.2.100.1       pass     0%
+  vlan-to-vlan           host1    10.2.100.3       pass     0%
+  routed-v6-lab          host5    fd00:0:4:1::2    pass     0%
+== host5 keeps its lab addressing (10.3.1.2): not a member
+== host7 keeps its lab addressing (10.4.1.2): not a member
+== evidence appended to /Users/dtalayco/work/allium-poc1/poc/lab/../../doc/poc-notes/matrix-evidence/dumps.txt
+== scene A down before scene B (leaf1's ports serve one scene)
+restored
+restored
+== scene B: a one-member VLAN, host2 stays outside it
+== create matwhite on leaf1 (gateway 10.1.200.1/24, VLAN allocated)
+== apply matwhite (paced, one second per step)
+  status: applied - 5 steps ok
+== readdress the member hosts of matwhite
+  host1 eth1 10.1.200.2/24 via 10.1.200.1
+==   host1 eth1 10.1.200.2
+== host2 keeps its lab addressing (10.1.2.2): not a member
+== the matrix, scene B
+  CELL                   FROM     TO               RESULT   LOSS
+  same-sw-to-lab         host1    10.1.2.2         pass     0%
+  same-sw-lab-to-member  host2    10.1.200.2       pass     0%
+  to-gw-white            host1    10.1.200.1       pass     0%
+  routed-member-white    host5    10.1.200.2       pass     0%
+== evidence appended to /Users/dtalayco/work/allium-poc1/poc/lab/../../doc/poc-notes/matrix-evidence/dumps.txt
+== scene B down before scene C
+restored
+== scene C: two one-member VLANs on one switch
+== create matpink on leaf1 (gateway 10.1.100.1/24, VLAN allocated)
+== apply matpink (paced, one second per step)
+  status: applied - 5 steps ok
+== readdress the member hosts of matpink
+  host1 eth1 10.1.100.2/24 via 10.1.100.1
+==   host1 eth1 10.1.100.2
+== create matgreen on leaf1 (gateway 10.1.150.1/24, VLAN allocated)
+== apply matgreen (paced, one second per step)
+  status: applied - 5 steps ok
+== readdress the member hosts of matgreen
+  host2 eth1 10.1.150.2/24 via 10.1.150.1
+==   host2 eth1 10.1.150.2
+== the matrix, scene C
+  CELL                   FROM     TO               RESULT   LOSS
+  vlan2vlan-same-sw      host1    10.1.150.2       pass     0%
+  to-gw-pink             host1    10.1.100.1       pass     0%
+  to-gw-green            host2    10.1.150.1       pass     0%
+== evidence appended to /Users/dtalayco/work/allium-poc1/poc/lab/../../doc/poc-notes/matrix-evidence/dumps.txt
+== 19 cells measured, 0 not fully answered — a failure is data for the note, not a stopped run
+no recorded 'in': nothing to restore
+no recorded 'in': nothing to restore
+no recorded 'in': nothing to restore
+restored
+restored
+  baseline verified: no VLAN keys, hosts on the lab addressing, ping answers
+== PASS: the matrix ran, every cell answered at 0% loss, and the lab is verified at baseline
