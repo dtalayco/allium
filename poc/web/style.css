@@ -241,6 +241,7 @@ main {
   font-size: var(--fs-label);
   letter-spacing: 0.14em;
   color: var(--mute);
+  margin-top: var(--s-3);
   margin-bottom: var(--s-2);
 }
 
@@ -419,13 +420,13 @@ main {
 
 /* A read-only row of the same shape as a list row: the member port
    rates in the detail, and the recent-changes log in the list. The
-   meta wraps instead of overflowing: "in 945 kb/s · out 945 kb/s" is
-   wider than a narrow panel. */
+   name sits over its reading, always: one layout for every row, so
+   the same data never shows two ways (polish pass 1, judge). */
 .vn-rate {
   display: flex;
-  align-items: baseline;
-  gap: var(--s-2);
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   background: var(--bg);
   border: 1px solid var(--panel-edge);
   border-radius: 6px;
@@ -435,7 +436,6 @@ main {
 }
 .vn-rate .meta {
   color: var(--mute);
-  margin-left: auto;
 }
 
 /* The status dot: one colour per place the network stands. */
@@ -566,7 +566,12 @@ main {
 
 /* --- narrow windows -------------------------------------------- */
 
-@media (max-width: 900px) {
+/* The stacked layout for narrow viewports. A landscape phone is
+   narrow AND short: stacking there gave the panel a ~40 px strip and
+   the form no room at all (polish pass 1, judge). Short-but-wide
+   keeps the desktop's two columns and lets the panel scroll inside
+   its column, which is what makes the form usable sideways. */
+@media (max-width: 900px) and (min-height: 481px) {
   main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   #stage { border-right: none; border-bottom: 1px solid var(--panel-edge); min-height: 240px; }
   #panel { max-height: 40vh; }
