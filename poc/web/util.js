@@ -129,6 +129,22 @@ export function heatBounds(links) {
   return [min, max];
 }
 
+// foldBounds widens a relative scale's bounds with the utilizations of
+// wires outside the /links set — the host attachment wires, colored by
+// their switch port's counters (issue #53) — so one moving set ranks
+// fabric Links and attachment wires together. Callers pass only the
+// utils of moving wires; the floor filter already happened there, as
+// heatBounds applies it inside.
+export function foldBounds(bounds, utils) {
+  let [min, max] = bounds || [null, null];
+  for (const u of utils || []) {
+    if (u == null || u <= 0) continue;
+    if (min == null || u < min) min = u;
+    if (max == null || u > max) max = u;
+  }
+  return [min, max];
+}
+
 // linkKey is the map's identity for a Link, from its two ends. It is
 // the same key the webmesh patch panel uses (device:port pairs, the
 // lower end first), so a flapped Link is findable on the page.
@@ -227,7 +243,7 @@ export function applyBody(pageSeq, raw, prevDiff) {
 // one-sided. This is the map's honesty core: a moving Link ranks low
 // to hot on the relative scale, everything else reads the absolute
 // ramp or the not-moving color, and a ghost carries no rate.
-export function edgeDisplay(scale, units, diff, key) {
+export function edgeDisplay(scale, units, diff, key, extraMoves) {
   // A discovered unit wins: renderStructure only draws a ghost for a
   // key that is not discovered, so a Link a stale diff still names is
   // red through unitState, not a ghost.
@@ -236,7 +252,11 @@ export function edgeDisplay(scale, units, diff, key) {
   if (g) return { ghost: true, cls: null, labelBps: null, wrong: false, oneSided: false };
   if (!u) return { ghost: false, cls: null, labelBps: null, wrong: false, oneSided: false };
   const heat = linkHeat(u);
-  const [lo, hi] = scale === "relative" ? heatBounds(units) : [null, null];
+  // The relative scale ranks one moving set: the fabric's Links and
+  // the attachment wires folded together (extraMoves, issue #53), so
+  // a wire and a Link at the same share of their port read alike.
+  const [lo, hi] =
+    scale === "relative" ? foldBounds(heatBounds(units), extraMoves) : [null, null];
   const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
   // Relative: the moving set ranks low to hot; a Link that is measured
   // and quiet reads the not-moving color, so the map agrees with the
@@ -259,6 +279,46 @@ export function edgeDisplay(scale, units, diff, key) {
     wrong: st === "down" || st === "miswired",
     oneSided: st === "one-sided",
   };
+}
+
+// attachmentHeat reduces one host-facing switch port's rates to what
+// the map draws for its attachment wire (issue #53): the busier
+// direction's utilization and its bit rate, mirroring linkHeat over a
+// Link's two directions. The utilization needs the port's speed, and
+// host speeds stay optional: a port with no speed carries a bit rate
+// but no utilization, and the wire then reads no data on the absolute
+// ramp rather than a share of nothing.
+export function attachmentHeat(rates) {
+  if (!rates) return { value: null, valueBps: null, cls: null };
+  const inB = rates.in_bps == null ? null : rates.in_bps;
+  const outB = rates.out_bps == null ? null : rates.out_bps;
+  let bps = null;
+  if (inB != null && outB != null) bps = Math.max(inB, outB);
+  else if (inB != null) bps = inB;
+  else if (outB != null) bps = outB;
+  const speed = rates.speed_bps;
+  const value = bps != null && speed ? bps / speed : null;
+  return { value, valueBps: bps, cls: heatClass(value) };
+}
+
+// attachmentDisplay colors one host attachment wire on the same ranks
+// and with the same words edgeDisplay applies to a fabric Link:
+// absolute is the ramp over the utilization; relative ranks the moving
+// wires in the fabric's moving set (lo/hi folded over both, issue
+// #53); a measured quiet wire reads the not-moving color; a wire with
+// no rates or no speed reads no data, never quiet.
+export function attachmentDisplay(rates, scale, lo, hi) {
+  const heat = attachmentHeat(rates);
+  const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
+  const cls =
+    scale === "absolute"
+      ? heat.cls
+      : moving
+        ? relativeMovingClass(heat.value, lo, hi)
+        : heat.value != null
+          ? "h0"
+          : null;
+  return { cls, labelBps: heat.valueBps };
 }
 
 export function linkKey(link) {

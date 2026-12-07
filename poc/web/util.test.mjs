@@ -12,6 +12,7 @@ import {
   sparkSeries, sparkPath, ghostLinks, fabricLayout, bundleLinks,
   unitState, dirMark, eventSeq, applyBody, edgeDisplay, unitId,
   stepLine, vnetStatusClass, memberDevice,
+  attachmentHeat, attachmentDisplay, foldBounds,
 } from "./util.js";
 
 let n = 0;
@@ -641,6 +642,66 @@ check("memberDevice: one Device or none", () => {
     { device: "leaf1", name: "Ethernet8" },
     { device: "leaf2", name: "Ethernet8" },
   ]), null);
+});
+
+// ---- Attachment wires carry heat (M4, #53) --------------------------
+
+check("attachmentHeat: the busier direction, and no speed means no utilization", () => {
+  const h = attachmentHeat({ in_bps: 1000, out_bps: 9000, speed_bps: 100000 });
+  assert.equal(h.valueBps, 9000);
+  assert.equal(h.value, 9000 / 100000);
+  assert.equal(h.cls, heatClass(9000 / 100000));
+  // Host speeds stay optional: a bit rate without a speed is a rate,
+  // never a share of nothing.
+  const noSpeed = attachmentHeat({ in_bps: 5000, out_bps: 0, speed_bps: 0 });
+  assert.equal(noSpeed.valueBps, 5000);
+  assert.equal(noSpeed.value, null);
+  assert.equal(noSpeed.cls, null);
+  const oneSided = attachmentHeat({ in_bps: null, out_bps: 2000, speed_bps: 40000 });
+  assert.equal(oneSided.valueBps, 2000);
+  assert.equal(oneSided.value, 2000 / 40000);
+  const none = attachmentHeat(null);
+  assert.deepEqual(none, { value: null, valueBps: null, cls: null });
+});
+
+check("attachmentDisplay: the same ranks and words as a fabric Link", () => {
+  // Absolute: the ramp over the utilization.
+  const abs = { in_bps: 0, out_bps: 30000, speed_bps: 100000 }; // 0.3 -> h2
+  assert.equal(attachmentDisplay(abs, "absolute", null, null).cls, "h2");
+  // Relative: a measured quiet wire reads the not-moving color.
+  const quiet = { in_bps: 0, out_bps: 0, speed_bps: 100000 };
+  assert.equal(attachmentDisplay(quiet, "relative", 0.01, 0.1).cls, "h0");
+  // Below the moving floor the wire is not ranked: still h0, not hot.
+  const bg = { in_bps: 0, out_bps: 100, speed_bps: 100000 };
+  assert.equal(attachmentDisplay(bg, "relative", 0.01, 0.1).cls, "h0");
+  // A moving wire ranks in the folded set: at the top, hottest.
+  const top = { in_bps: 0, out_bps: 50000, speed_bps: 100000 };
+  assert.equal(attachmentDisplay(top, "relative", 0.01, 0.1).cls, "h4");
+  // No rates at all is no data, never quiet.
+  assert.equal(attachmentDisplay(null, "relative", 0.01, 0.1).cls, null);
+  assert.equal(attachmentDisplay(null, "absolute", null, null).cls, null);
+});
+
+check("foldBounds: one moving set ranks wires and Links together", () => {
+  assert.deepEqual(foldBounds([0.02, 0.05], [0.001, 0.5]), [0.001, 0.5]);
+  assert.deepEqual(foldBounds([null, null], [null, 0]), [null, null]);
+  assert.deepEqual(foldBounds([0.02, 0.05], []), [0.02, 0.05]);
+  assert.deepEqual(foldBounds(null, [0.3]), [0.3, 0.3]);
+});
+
+check("edgeDisplay: a folded wire moves the fabric's rank", () => {
+  // Two moving Links on different device pairs (a linkKey is the two
+  // ends, so two Links between the same pair are the same key), 2%
+  // and 1% of their ports, both above the moving floor.
+  const l1 = lnk(20000, 0.02, null, null);
+  const l2 = { a: { device: "leaf2", name: "Ethernet0" }, b: { device: "spine2", name: "Ethernet4" }, a_to_b: dir(10000, 0.01), b_to_a: null };
+  const key2 = linkKey(l2);
+  // Alone in the moving set, the quieter Link is the quietest mover:
+  // h0 raised to h1 by the moving rank.
+  assert.equal(edgeDisplay("relative", [l1, l2], null, key2).cls, "h1");
+  // With a wire at 0.1% folded in, the set has spread and the Link
+  // reads its rank in it: log10(0.01/0.001)/log10(0.02/0.001) ~ 0.77.
+  assert.equal(edgeDisplay("relative", [l1, l2], null, key2, [0.001]).cls, "h3");
 });
 
 console.log("\n" + n + " checks passed");

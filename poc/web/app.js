@@ -9,6 +9,7 @@ import {
   applyBody, edgeDisplay,
   MOVING_FLOOR_BPS, sparkSeries, sparkPath, ghostLinks, fabricLayout,
   bundleLinks, dirMark, relativeMovingClass,
+  attachmentHeat, attachmentDisplay, foldBounds,
   stepLine, vnetStatusClass, memberDevice,
 } from "./util.js";
 
@@ -40,6 +41,8 @@ const state = {
   diff: null,       // latest diff body
   devices: null,    // latest /devices inventory (fetched once; nodes take their bad state from the diff, which is fresh per pass)
   attachments: [],  // /attachments: host connections, from the Intended topology
+  attRates: {},     // "device:port" -> the switch port's rates, coloring the attachment wires (#53)
+  attAt: 0,         // when the attachment rates were last fetched, so events do not storm /devices
   selected: null,   // {kind:"link"|"device", key}
   stream: "waiting",
   scale: "relative", // "relative" (log, tracks the fabric) or "absolute" (fraction of port speed)
@@ -161,6 +164,7 @@ function elementsFromLinks() {
       data: {
         id: "att:" + a.device + "->" + a.via.device + ":" + a.via.name,
         source: a.device, target: a.via.device, attachment: true,
+        port: a.via.name,
       },
     });
   }
@@ -294,8 +298,11 @@ function baseStyle() {
     { selector: "edge.bad", style: { "line-style": "dashed" } },
     { selector: "edge.one-sided", style: { "line-style": "dotted" } },
     {
-      // A host attachment: wiring from the Intended topology, drawn
-      // thin and neutral — no rates, no arrow, never a heat color.
+      // A host attachment: wiring from the Intended topology. Thin
+      // and neutral at rest; when the switch port's counters move the
+      // wire takes the heat ramp like a Link (issue #53), so the first
+      // and last hop of a flow stops being cold. No arrow: the
+      // directions live in the panels, the wire is one hop.
       selector: "edge[?attachment]",
       style: {
         "line-color": "#2C4368",
@@ -353,11 +360,55 @@ const dirSuffix = (e, l) => {
   return " " + (mark === "ab" ? along : FLIP[along]);
 };
 
+// refreshAttRates pulls the switch ports the hosts hang off, so the
+// attachment wires can carry heat (issue #53): one /devices fetch per
+// switch with attachments, at most once a second, and a failed fetch
+// keeps the last reading — a wire dims to its last number, never
+// blanks mid-stream. The numbers are the switches' counters; no host
+// is ever queried, and host speeds stay optional (attachmentHeat
+// reads no utilization from a port with no speed).
+async function refreshAttRates() {
+  const devs = [...new Set((state.attachments || []).map((a) => a.via.device))];
+  if (!devs.length) return;
+  const now = Date.now();
+  if (now - state.attAt < 1000) return;
+  state.attAt = now;
+  const out = await Promise.allSettled(
+    devs.map((d) =>
+      fetch(API + "/devices/" + encodeURIComponent(d)).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))),
+  );
+  for (const o of out) {
+    if (o.status !== "fulfilled" || !o.value) continue;
+    const byName = new Map((o.value.interfaces || []).map((i) => [i.name, i]));
+    for (const a of state.attachments || []) {
+      if (a.via.device !== o.value.name) continue;
+      const i = byName.get(a.via.name);
+      if (i)
+        state.attRates[a.via.device + ":" + a.via.name] = {
+          ...(i.rates || {}),
+          speed_bps: i.speed_bps,
+        };
+    }
+  }
+}
+
 function refreshHeats() {
   if (!cy || !state.links) return;
   const units = unitsOf(state.links.links);
   const BAD = cssVar("--bad");
   const SEL = cssVar("--sel");
+  // The attachment wires carry the heat of the switch ports they hang
+  // off (issue #53), ranked in the same moving set as the fabric's
+  // Links: one set, one ramp, so a wire and a Link at the same share
+  // of their port read alike.
+  refreshAttRates();
+  const attMoves = [];
+  for (const a of state.attachments || []) {
+    const h = attachmentHeat(state.attRates[a.via.device + ":" + a.via.name]);
+    if (h.value != null && h.valueBps != null && h.valueBps >= MOVING_FLOOR_BPS) attMoves.push(h.value);
+  }
+  const [flo, fhi] =
+    state.scale === "relative" ? foldBounds(heatBounds(units), attMoves) : [null, null];
   // The edges hold the unit they were drawn with, but rates arrive on
   // every event without a structural change: rebind each edge to the
   // unit it is now, so the map shows the latest pass, not a snapshot.
@@ -365,7 +416,23 @@ function refreshHeats() {
   const byId = new Map();
   for (const u of units) byId.set(unitId(u), u);
   cy.edges().forEach((e) => {
-    if (e.data("attachment")) return;
+    if (e.data("attachment")) {
+      // A host attachment wire: the switch port's heat, on the same
+      // ranks as the fabric (attachmentDisplay), the same no-data rule
+      // (no rates or no speed is no data, never quiet), and the same
+      // dim on a failed pass. The member ring and the base wire style
+      // are untouched here — removeClass below names only the ramp.
+      const rates = state.attRates[e.data("target") + ":" + e.data("port")];
+      let d = attachmentDisplay(rates, state.scale, flo, fhi);
+      if (state.passError) d = { cls: null, labelBps: null };
+      e.removeClass("h0 h1 h2 h3 h4");
+      e.style("line-color", heatColor(d.cls));
+      if (d.cls) e.addClass(d.cls);
+      const rank = d.cls ? Number(d.cls.slice(1)) : -1;
+      const narrowAtt = cy.container().clientWidth < 520;
+      e.style("label", !narrowAtt && rank >= 2 ? fmtBits(d.labelBps) : "");
+      return;
+    }
     const cur = byId.get(e.id());
     if (cur) e.data("link", cur);
     const l = e.data("link");
@@ -377,7 +444,7 @@ function refreshHeats() {
     // ramp, the absolute ramp and the rule that a ghost carries no
     // numbers all live there, so the screen cannot disagree with the
     // check about what the map shows.
-    const base = edgeDisplay(state.scale, units, state.diff, e.id());
+    const base = edgeDisplay(state.scale, units, state.diff, e.id(), attMoves);
     // A failed pass dims the map to no data: the last pass is not
     // current, and the banner says what failed. A ghost keeps its
     // red — it is the diff's statement, not a claim about rates.
