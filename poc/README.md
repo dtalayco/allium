@@ -332,7 +332,8 @@ What it shows:
   the quiet color. Links moving within 2× of each other read the same
   warm color: the log rank has no spread to rank on, and the data —
   not noise — sets the color. A Link the diff says is `down`,
-  `missing` or `miswired` is drawn as a red dashed ghost from the
+  `missing` or `miswired` is drawn as a magenta dashed ghost (off
+  the heat ramp) from the
   diff's intended ends, because a Link that is not discovered is not
   in `/links`.
 * Two or more parallel Links between the same two Devices are drawn
@@ -360,8 +361,8 @@ make fake-up            # map at http://localhost:8080, nothing else needed
 Make it move (lab up, controller up):
 
 ```sh
-lab/traffic.sh host1 host3        # ping stream, ~1 Mb/s, Ctrl-C stops
-lab/flap.sh leaf2-linux:Ethernet4 # flap one Link through webmesh
+lab/traffic.sh host1 host3        # ping stream; reports the Links it crossed (ECMP chooses)
+lab/flap.sh leaf2-linux:Ethernet4 # flap one Link through webmesh; an interrupt restores it
 lab/demo.sh                       # traffic and a flap together, with before/during/after
 ```
 
@@ -384,11 +385,14 @@ API's before/during/after, and says where to look.
   read can be up to one refresh period (1 s) old, so a rate over a
   single interval jumps between 0 and 2× — rates are computed over a
   window. A stuck read is not marked stale until it times out.
-* **Hosts carry no measurement.** A host runs no LLDP and has no
-  counters, so the map shows where it is wired and nothing about its
-  traffic. The only traffic numbers are the switch ends of Links.
+* **Hosts carry no counters of their own.** A host runs no LLDP and
+  has no counters, so the map shows where it is wired and nothing
+  measured on the host. The switch port the host plugs into is a
+  polled Interface, and the map does not yet color host wires from
+  that end's rate — carried forward as issue #53. The only traffic
+  numbers are the switch ends of Links.
 * **The color is a display scale.** The relative scale ranks the
   Links moving right now; it is not a utilization measurement and
   changes as the fabric does. The numbers on the map and in the panel
-  are always the absolute rates the API reports. Below 1 kb/s a Link
+  are always the absolute rates the API reports. Below 5 kb/s a Link
   is at its LLDP/BGP background and is not ranked.

@@ -32,7 +32,7 @@
     <section id="stage" aria-label="fabric">
       <div id="graph"></div>
       <div id="legend" aria-label="heat scale">
-        <div id="scale-toggle" title="Relative ranks Links against the quietest and busiest moving now, log scale. Absolute colors each Link as a fraction of its port speed. The numbers never change with the scale.">scale · relative</div>
+        <div id="scale-toggle" role="group" aria-label="color scale" title="Relative ranks Links against the quietest and busiest moving now, log scale. Absolute colors each Link as a fraction of its port speed. The numbers never change with the scale."><button type="button" data-scale="relative" class="on">relative</button><button type="button" data-scale="absolute">absolute</button></div>
         <div class="legend-row">
           <span class="swatch h0"></span><span class="swatch h1"></span>
           <span class="swatch h2"></span><span class="swatch h3"></span>
@@ -40,7 +40,7 @@
           <span class="swatch nodata"></span>
         </div>
         <div class="legend-labels" id="legend-labels">
-          <span>quietest</span><span></span><span></span>
+          <span title="measured, under the moving floor (5 kb/s)">not moving</span><span></span><span></span>
           <span></span><span>busiest</span><span>no data</span>
         </div>
       </div>
@@ -63,7 +63,9 @@
     <span id="readonly">read-only · writes come with M4</span>
   </footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.33.1/dist/cytoscape.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.33.1/dist/cytoscape.min.js"
+          integrity="sha384-lXrzMjLDk3q9l0I/kjqjMcDgfFnHvWTDeWP3DmMqoeOq49/qa8drmlP3OBWN9dQ3"
+          crossorigin="anonymous"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

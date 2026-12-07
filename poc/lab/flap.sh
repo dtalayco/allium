@@ -65,7 +65,21 @@ cycles=${2:-3}
 hold=${3:-3}
 
 errfile=$(mktemp)
-trap 'rm -f "$errfile"' EXIT
+# A Ctrl-C during the down hold — or a failed up call under set -e —
+# must not leave the lab Link down: once a down call succeeds, every
+# exit path brings it back up.
+flapped=""
+restore() {
+	if [ -n "$flapped" ]; then
+		curl -fsS -X POST "$webmesh/v1/links/$ekey/up" >/dev/null 2>&1 &&
+			echo "flap: interrupted — $key brought back up" ||
+			echo "$0: warning: could not bring $key back up — do it by hand" >&2
+		flapped=""
+	fi
+	rm -f "$errfile"
+}
+trap restore EXIT
+trap 'restore; exit 130' INT TERM
 set +e
 entry=$(links_json "$frag" 2>"$errfile")
 rc=$?
@@ -90,9 +104,16 @@ echo "flap: $pretty (key $key) — $cycles cycles, ${hold}s down each"
 for i in $(seq 1 "$cycles"); do
 	echo "  cycle $i: down"
 	curl -fsS -X POST "$webmesh/v1/links/$ekey/down" >/dev/null
-	sleep "$hold"
+	flapped=1
+	# wait (not sleep) so an interrupt lands during the hold and the
+	# trap restores the Link at once, not at the end of the hold: a
+	# foreground sleep would defer the trap until it finished.
+	sleep "$hold" &
+	sp=$!
+	wait "$sp" || true
 	echo "  cycle $i: up"
 	curl -fsS -X POST "$webmesh/v1/links/$ekey/up" >/dev/null
+	flapped=""
 	[ "$i" -lt "$cycles" ] && sleep 1
 done
 echo "flap: done"

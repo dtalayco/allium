@@ -10,7 +10,7 @@ import {
   heatClass, heatLabel, sentUtilization, linkHeat, linkKey, linkState,
   relativeClass, relativeMovingClass, heatBounds, fmtBits, fmtPct,
   sparkSeries, sparkPath, ghostLinks, fabricLayout, bundleLinks,
-  unitState, dirMark,
+  unitState, dirMark, eventSeq, applyBody, edgeDisplay, unitId,
 } from "./util.js";
 
 let n = 0;
@@ -27,7 +27,9 @@ function check(name, fn) {
 check("known pair: utilization of 958400 bps on 100 Gb/s", () => {
   const u = 958400 / 100e9; // 9.584e-6
   assert.equal(u, 9.584e-6);
-  assert.equal(fmtPct(u), "0.0%");
+  // The planted case's percentage is the small-real-rate case: it
+  // reads "0.00096%", never "0.0%" (review round 2, F6).
+  assert.equal(fmtPct(u), "0.00096%");
 });
 
 check("known pair: color class for 9.584e-6 is h0 (quiet)", () => {
@@ -253,9 +255,9 @@ check("dirMark: one direction moving -> its direction", () => {
 });
 
 check("dirMark: nothing over the moving floor -> null", () => {
-  assert.equal(dirMark(999, 999), null);
+  assert.equal(dirMark(4999, 4999), null);
   assert.equal(dirMark(null, null), null);
-  assert.equal(dirMark(1000, 1), "ab", "the floor itself counts as moving");
+  assert.equal(dirMark(5000, 1), "ab", "the floor itself counts as moving");
 });
 
 check("relative: quietest h0, busiest h4, mid of a 100x range h2", () => {
@@ -268,26 +270,40 @@ check("relativeMovingClass: the moving set colors low to hot, h0 stays not-movin
   assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-4), "h1", "the quietest moving Link is low, not the not-moving color");
   assert.equal(relativeMovingClass(1e-4, 1e-6, 1e-4), "h4");
   assert.equal(relativeMovingClass(1e-5, 1e-6, 1e-4), "h2");
-  assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-6), "h3", "a lone moving Link keeps the mid pin");
+  assert.equal(relativeMovingClass(1e-6, 1e-6, 1e-6), "h4", "a lone moving Link reads busiest");
 });
 
-check("relative: one moving Link reads high, not hot", () => {
-  // t is pinned at 0.6, just over the h2/h3 boundary: the only Link
-  // moving stands out (orange) without claiming 90%+ of port speed.
-  assert.equal(relativeClass(1e-4, 1e-4, 1e-4), "h3");
+check("relative: one moving Link reads busiest, not a port-speed claim", () => {
+  // An even or lone set has no span to rank on: the blend completes
+  // and the mover reads the top of the LIVE range — busiest of what
+  // moves now. The label and the panel always show absolute numbers,
+  // so nothing claims 90%+ of port speed.
+  assert.equal(relativeClass(1e-4, 1e-4, 1e-4), "h4");
 });
 
-check("relative: equally busy Links (span under 2x) all read high, not hot", () => {
+check("relative: equally busy Links (span under 2x) all read busiest", () => {
   // The lab runs two equal uplinks: the log span is near zero, and
-  // without the pin the class is floating-point noise that flips on
-  // every event. Span under 2x pins every moving Link at the same
-  // mid heat; a real 2x difference still ranks.
+  // raw ranks would be floating-point noise that flips on every
+  // event. The blend completes as the span closes, so an even set
+  // reads one class — the top of the live range — and a real spread
+  // still ranks.
   const min = 9.6e-5, mid = 1.0e-4, max = 1.005e-4; // ~1% spread
-  assert.equal(relativeClass(min, min, max), "h3");
-  assert.equal(relativeClass(mid, min, max), "h3");
-  assert.equal(relativeClass(max, min, max), "h3");
+  assert.equal(relativeClass(min, min, max), "h4");
+  assert.equal(relativeClass(mid, min, max), "h4");
+  assert.equal(relativeClass(max, min, max), "h4");
   assert.equal(relativeClass(2e-4, 1e-4, 2e-4), "h4"); // 2x ranks
   assert.equal(relativeClass(1e-4, 1e-4, 2e-4), "h0");
+});
+
+check("relative: the blend has no threshold to flip on", () => {
+  // The same quiet mover on both sides of the old span-0.3 hard pin:
+  // continuous across the boundary where the pin used to flicker.
+  const a = relativeClass(1e-5, 1e-5, 1.99e-5);
+  const b = relativeClass(1e-5, 1e-5, 2.0e-5);
+  assert.equal(a, b, "the quieter mover reads the same class either side of the boundary");
+  assert.equal(a, "h0");
+  // And the blend completes at an even set: every mover reads busiest.
+  assert.equal(relativeClass(1e-6, 1e-6, 1.05e-6), "h4");
 });
 
 check("relative: nulls and zeros give no class", () => {
@@ -298,16 +314,16 @@ check("relative: nulls and zeros give no class", () => {
 
 check("heatBounds over a body: min and max of moving sent utilizations", () => {
   const body = [
-    link, // a_to_b 958400 bps, b_to_a 1200 bps: both move
+    link, // a_to_b 958400 bps moves; b_to_a 1200 bps is under the 5 kb/s floor
     { a: link.b, b: link.a, a_to_b: { sent: { bps: 1000000, utilization: 1e-4 } }, b_to_a: null },
     { a: link.a, b: link.b, a_to_b: null, b_to_a: { sent: { utilization: null } } },
   ];
-  assert.deepEqual(heatBounds(body), [1.2e-8, 1e-4]);
+  assert.deepEqual(heatBounds(body), [9.584e-6, 1e-4]);
   assert.deepEqual(heatBounds([]), [null, null]);
 });
 
 check("heatBounds: below the floor a Link is not moving", () => {
-  // Background-level traffic, under the 1 kb/s floor: no bounds, so the
+  // Background-level traffic, under the 5 kb/s floor: no bounds, so the
   // relative scale has nothing to rank and the fabric reads quiet.
   const quiet = [
     { a: link.a, b: link.b, a_to_b: { sent: { bps: 500, utilization: 0.5 } }, b_to_a: { sent: { bps: 120, utilization: 0.2 } } },
@@ -315,7 +331,7 @@ check("heatBounds: below the floor a Link is not moving", () => {
   assert.deepEqual(heatBounds(quiet), [null, null]);
   // At the floor exactly it counts.
   const busy = [
-    { a: link.a, b: link.b, a_to_b: { sent: { bps: 1000, utilization: 0.5 } }, b_to_a: null },
+    { a: link.a, b: link.b, a_to_b: { sent: { bps: 5000, utilization: 0.5 } }, b_to_a: null },
   ];
   assert.deepEqual(heatBounds(busy), [0.5, 0.5]);
 });
@@ -327,12 +343,26 @@ check("fmtBits keeps the small-but-real and the large", () => {
   assert.equal(fmtBits(1200000), "1.20 Mb/s");
   assert.equal(fmtBits(999), "999 b/s");
   assert.equal(fmtBits(12.5e9), "12.5 Gb/s");
+  // A mutation campaign planted the decimal threshold at 11 instead of
+  // 10 and every value above was pinned on one side of both: a value
+  // in [10, 11) is the only one that tells the two thresholds apart.
+  assert.equal(fmtBits(10.4e6), "10.4 Mb/s");
   assert.equal(fmtBits(null), "—");
 });
 
 check("fmtPct shows a number over 100%, not a clamp", () => {
   assert.equal(fmtPct(1.05), "105.0%");
   assert.equal(fmtPct(null), "—");
+});
+
+check("fmtPct never flattens a small real rate to zero", () => {
+  // The lab's ping path: 850 kb/s on a 100 Gb/s port is 0.00083%.
+  // Below 0.05% the number gets two significant figures (review
+  // round 2, F6); zero stays zero.
+  assert.equal(fmtPct(8.3e-6), "0.00083%");
+  assert.equal(fmtPct(0.0004), "0.040%");
+  assert.equal(fmtPct(0), "0.0%");
+  assert.equal(fmtPct(0.0005), "0.1%");
 });
 
 // --- the sparkline math -----------------------------------------------
@@ -398,6 +428,24 @@ check("fabricLayout: each row spreads left to right by name", () => {
   assert.ok(p.leaf1.x < p.leaf2.x && p.leaf2.x < p.leaf3.x && p.leaf3.x < p.leaf4.x);
 });
 
+check("fabricLayout: an ultrawide stage caps and centers the drawing", () => {
+  // Review round 2, F10: past 1400 px of usable width the rows stop
+  // spreading — the map stays a chosen picture, centered, instead of
+  // thin low-contrast lines across 3440 px.
+  const p = fabricLayout(fab.devices, fab.attachments, 3440, 900);
+  const span = p.leaf4.x - p.leaf1.x;
+  assert.ok(span <= 1400, `leaf span ${span} exceeds the cap`);
+  const mid = (p.leaf1.x + p.leaf4.x) / 2;
+  assert.ok(Math.abs(mid - 1720) < 1, `drawing center ${mid} is not the stage center`);
+  // Under the cap nothing changes: the fixture's 1200 px stage keeps
+  // its even, symmetric spread inside the padding.
+  const q = fabricLayout(fab.devices, fab.attachments, fab.w, fab.h);
+  const pad = Math.max(64, fab.w * 0.055);
+  assert.ok(
+    Math.abs((q.leaf1.x - pad) - (fab.w - pad - q.leaf4.x)) < 0.01,
+    "under the cap the row spread stays symmetric in the padding");
+});
+
 check("fabricLayout: a host sits directly below its leaf", () => {
   const p = fabricLayout(fab.devices, fab.attachments, fab.w, fab.h);
   for (const i of [1, 2, 3, 4]) {
@@ -432,6 +480,121 @@ check("fabricLayout: every device lands inside the stage", () => {
     assert.ok(p[d].x >= padX && p[d].x <= fab.w - padX, d + " x");
     assert.ok(p[d].y > 0 && p[d].y < fab.h, d + " y");
   }
+});
+
+// --- the page's state and display ---------------------------------
+// The sequence rule, the event normalization and the per-edge display
+// are pulled out of app.js into util.js, so the property check runs
+// the same code the screen does. These are the planted cases for
+// that code: one event shape per rule, one boundary per ramp, and
+// the ghost that must carry no numbers.
+
+const A = { device: "leaf1", name: "Ethernet0" };
+const Bd = { device: "spine1", name: "Ethernet0" };
+const pageKey = linkKey({ a: A, b: Bd });
+const dir = (bps, util) => (bps == null ? null : { sent: { bps, utilization: util } });
+const lnk = (abBps, abU, baBps, baU) => ({ a: A, b: Bd, a_to_b: dir(abBps, abU), b_to_a: dir(baBps, baU) });
+
+check("eventSeq: an older seq is refused and the page keeps its pass", () => {
+  assert.deepEqual(eventSeq(5, 4), { apply: false, seq: 5 });
+  assert.deepEqual(eventSeq(5, -1), { apply: false, seq: 5 });
+});
+
+check("eventSeq: same-seq and newer events are applied", () => {
+  // Within a pass the rates event is newer data, not a stale one.
+  assert.deepEqual(eventSeq(5, 5), { apply: true, seq: 5 });
+  assert.deepEqual(eventSeq(5, 6), { apply: true, seq: 6 });
+});
+
+check("eventSeq: a missing seq on either side never refuses", () => {
+  assert.deepEqual(eventSeq(-1, 3), { apply: true, seq: 3 }); // first paint predates seq
+  assert.deepEqual(eventSeq(5, null), { apply: true, seq: 5 }); // the page's seq stays
+});
+
+check("applyBody: the topology shape carries links and diff", () => {
+  const l = lnk(null, null, null, null);
+  const r = applyBody(-1, { seq: 2, links: { seq: 2, links: [l], polled_at: "t" }, diff: { discrepancies: [] } }, null);
+  assert.equal(r.applied, true);
+  assert.equal(r.seq, 2);
+  assert.deepEqual(r.body.links, [l]);
+  assert.deepEqual(r.body.diff, { discrepancies: [] });
+});
+
+check("applyBody: a rates event keeps the diff the page already has", () => {
+  const d = { discrepancies: [{ kind: "down" }] };
+  const r = applyBody(1, { seq: 2, links: [lnk(null, null, null, null)] }, d);
+  assert.equal(r.applied, true);
+  assert.deepEqual(r.body.diff, d);
+});
+
+check("applyBody: an older, malformed or absent event is refused", () => {
+  assert.equal(applyBody(3, { seq: 2, links: [lnk(null, null, null, null)] }, null).applied, false);
+  assert.equal(applyBody(-1, { seq: 1, links: "x" }, null).applied, false);
+  assert.equal(applyBody(-1, null, null).applied, false);
+});
+
+check("edgeDisplay: absolute reads the ramp, the label is the hotter direction's rate", () => {
+  const d = edgeDisplay("absolute", [lnk(5e9, 0.05, 2e9, 0.02)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, "h1"); // 0.05 is low, not quiet: the step's upTo is exclusive
+  assert.equal(d.labelBps, 5e9);
+});
+
+check("edgeDisplay: absolute with no sent data is no data, never quiet", () => {
+  const d = edgeDisplay("absolute", [lnk(null, null, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, null);
+  assert.equal(d.labelBps, null);
+});
+
+check("edgeDisplay: relative reads a lone moving Link busiest", () => {
+  const d = edgeDisplay("relative", [lnk(9e5, 9e-6, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, "h4");
+  assert.equal(d.labelBps, 9e5);
+});
+
+check("edgeDisplay: measured and quiet reads the not-moving color; no counters read no data", () => {
+  const d = edgeDisplay("relative", [lnk(500, 5e-9, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(d.cls, "h0", "a measured Link under the moving floor is quiet, not no-data");
+  assert.equal(d.labelBps, 500);
+  const n = edgeDisplay("relative", [lnk(null, null, null, null)], { discrepancies: [] }, pageKey);
+  assert.equal(n.cls, null);
+  assert.equal(n.labelBps, null);
+});
+
+check("edgeDisplay: a ghost carries no rate and the red word", () => {
+  const diff = { discrepancies: [{ kind: "down", intended: { a: A, b: Bd } }] };
+  const d = edgeDisplay("relative", [], diff, pageKey);
+  assert.equal(d.ghost, true);
+  assert.equal(d.cls, null);
+  assert.equal(d.labelBps, null);
+});
+
+check("edgeDisplay: a discovered Link a stale diff names is wrong, not a ghost", () => {
+  const l = lnk(null, null, null, null);
+  const down = { discrepancies: [{ kind: "down", intended: { a: A, b: Bd } }] };
+  // A discovered unit wins, exactly as renderStructure draws a ghost
+  // only for a key that is not discovered.
+  const d0 = edgeDisplay("absolute", [l], down, pageKey);
+  assert.equal(d0.ghost, false);
+  assert.equal(d0.wrong, true);
+  const inc = { inconsistencies: [{ local: A, remote: Bd }] };
+  const d = edgeDisplay("absolute", [l], inc, pageKey);
+  assert.equal(d.ghost, false);
+  assert.equal(d.oneSided, true);
+  assert.equal(d.wrong, false);
+});
+
+check("edgeDisplay: a miswired discovered Link is wrong", () => {
+  const wrongEnd = { device: "leaf1", name: "Ethernet8" };
+  const l = { a: wrongEnd, b: Bd, a_to_b: null, b_to_a: null };
+  const mis = { discrepancies: [{ kind: "miswired", intended: { a: A, b: Bd }, discovered: { a: wrongEnd, b: Bd } }] };
+  const d = edgeDisplay("absolute", [l], mis, linkKey(l));
+  assert.equal(d.ghost, false);
+  assert.equal(d.wrong, true);
+});
+
+check("unitId: a bundle keys by device pair, a Link by its Interfaces", () => {
+  assert.equal(unitId({ members: [1], key: "leaf1<->spine1" }), "leaf1<->spine1");
+  assert.equal(unitId(lnk(null, null, null, null)), pageKey);
 });
 
 console.log("\n" + n + " checks passed");

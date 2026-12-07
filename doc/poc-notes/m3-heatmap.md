@@ -16,8 +16,14 @@ M3 works end to end:
   Link or a Device shows its details, both directions' rates, and the
   history the API already serves.
 * Two lab scripts make it move: `traffic.sh` (a fast ping stream
-  between two hosts) and `flap.sh` (a Link down/up through webmesh).
-  `demo.sh` runs them together and prints the API's before/during/after.
+  between two hosts; the fabric is ECMP, so it snapshots `/links`
+  before start and reports which Links' rates **rose** after — other
+  traffic is not credited to the stream — warning when an optional
+  named Link key is not among them; the key matches `flap.sh`'s
+  listing in either order, case, or with its `-linux` suffix) and
+  `flap.sh` (a Link down/up through webmesh; an interrupt during a
+  down-hold brings the Link back up). `demo.sh` runs them together
+  and prints the API's before/during/after.
 
 On the lab, with pings from host1 to host3 (1400-byte, ~83/s) and the
 quiet leaf2→spine2 uplink flapping:
@@ -41,7 +47,7 @@ These are the main lessons:
    Link sits near 0.001% of port speed, so the absolute ramp alone
    shows no motion. The map's default relative (log) scale is a
    *display* scale; the panel and the edge labels always show the
-   absolute number, and a 1 kb/s "moving" floor keeps the background
+   absolute number, and a "moving" floor keeps the background
    from being ranked as heat.
 3. **An element's data is a snapshot until you rebind it.** The one
    real bug this milestone hit: the map painted each edge from the
@@ -50,7 +56,8 @@ These are the main lessons:
    element data must rebind it to the latest state on each update.
 4. **A downed Link is not in `/links`.** `/links` is Discovered state;
    a Link that is down is no longer discovered, so the diff reports it
-   and the map draws it as a red dashed *ghost* from the diff's
+   and the map draws it as a magenta dashed *ghost* (off the heat
+   ramp) from the diff's
    intended ends. The map therefore merges Discovered and Intended to
    keep the whole intended picture on the board.
 5. **Hosts are Intent, not discovery.** Hosts run no LLDP, so they are
@@ -72,7 +79,7 @@ These are the main lessons:
 | Static heat map page (map, detail panel, live colors, stream-lost state) | `poc/web/` (`index.html`, `app.js`, `style.css`), served at the controller's root via `go:embed` |
 | Shared utilization/layout computation, pure and testable under `node` | `poc/web/util.js` + `poc/web/util.test.mjs` (`make web-test`) |
 | One pinned CDN graph library (Cytoscape.js 3.33.1) | `poc/web/index.html` |
-| Traffic script: host-to-host ping stream, one command up/down | `poc/lab/traffic.sh` |
+| Traffic script: host-to-host ping stream, reports the Links it crossed | `poc/lab/traffic.sh` |
 | Link-flap script: down/up a named Link through webmesh | `poc/lab/flap.sh` |
 | Milestone demo: up the lab + controller, run traffic and a flap, print before/during/after | `poc/lab/demo.sh` |
 | API: `GET /api/v1/attachments` (host wiring from the Intended topology) | `poc/internal/api/` |
@@ -127,7 +134,7 @@ icons) is decoration and holds no number.
 ### Downed Links and ghosts
 
 * A Link the diff says is `down`, `missing`, or `miswired` is **not**
-  in `/links` (it is not discovered). The map draws it as a red dashed
+  in `/links` (it is not discovered). The map draws it as a magenta dashed
   ghost from the discrepancy's `intended` ends, labeled with the kind.
   Clicking a ghost shows what the diff says, and says it is drawn from
   `/diff`, because a Link that is not discovered is not in `/links`.
@@ -145,21 +152,35 @@ icons) is decoration and holds no number.
   now), with an on-page toggle to absolute (fraction of port speed).
   At ping traffic the absolute ramp would show no motion, so relative
   is the useful default.
-* A direction counts as "moving" only at or above **1 kb/s**. Below
+* A direction counts as "moving" only at or above **5 kb/s**. Below
   that the fabric is at its LLDP/BGP background, and a relative scale
   would rank noise: with nothing above the floor the scale has no
   bounds and every Link reads quiet, which is the honest picture. The
-  threshold matches the "moving" line `demo.sh` reports.
-* When only one Link (or one path) is moving, the scale pins it at mid
-  heat rather than claiming 90%+ of port speed. The numbers never
-  change with the scale; the legend says which scale is coloring the
-  map.
+  threshold matches the "moving" line `demo.sh` reports. It started
+  at 1 kb/s; review round 2 measured the lab's idle background peaking
+  at 958 b/s across all 12 uplink ends — one more BGP neighbor would
+  have put idle Links over 1 kb/s, and a lone Link just over the floor
+  is the whole moving set, reading busiest on an otherwise still
+  fabric. 5 kb/s leaves headroom; the legend says the threshold.
+* When the moving Links are equally busy — one mover, or a set whose
+  log span is near zero — the rank blends toward the top of the live
+  range and the mover reads **busiest**: busiest of what moves now,
+  not a claim about port speed. The numbers never change with the
+  scale; the legend says which scale is coloring the map. (Judge
+  review round 1: an earlier cut pinned the even set at mid heat,
+  which kept the legend's "busiest" swatch from ever being honest —
+  the moment never reached the top color — and moved the flicker to
+  the pin threshold. The blend has no threshold to flip on.)
 * The moving set colors from low (h1) to hot (h4): the quietest Link
-  that moves still reads as moving, the quiet class (h0) belongs to
-  Links that are not moving, and the no-data color to Links that have
-  not reported. (Judge pass 1: at phone sizes the quietest moving Link
-  was previously the same color as idle Links, which read "off" when
-  they were one sixth of the top rate.)
+  that moves still reads as moving. A Link that is **measured and
+  quiet** (counters present, nothing above the moving floor) reads
+  the quiet class (h0) — the same "not moving" the panel says — and
+  only a Link that has **not reported** reads the no-data color.
+  (Judge pass 1: at phone sizes the quietest moving Link was
+  previously the same color as idle Links, which read "off" when
+  they were one sixth of the top rate. Round 1: measured-idle Links
+  drawn no-data made the map disagree with the panel that called
+  them quiet.)
 
 ### Scale numerics (the flicker)
 
@@ -169,11 +190,12 @@ icons) is decoration and holds no number.
   and the color flipped on every event (a hot Link read quiet for a
   moment, then hot again), while the API and the page's data were
   correct every second.
-* The fix pins the moving set at one mid heat when its span is under
-  2× (the same call the one-moving-Link case makes), and applies the
-  moving floor *before* the scale: a quiet Link under the floor reads
-  the quietest class, and a Link with no data at all reads the no-data
-  color, so neither inherits the pin.
+* The fix blends the rank continuously toward the top of the live
+  range as the span closes (a full blend at span zero — an even set
+  reads busiest), so there is no threshold where the class can flip,
+  and applies the moving floor *before* the scale: a Link measured
+  under the floor reads quiet (h0), and a Link with no data at all
+  reads the no-data color, so neither inherits the blend.
 * Verified tick by tick: 30 consecutive seconds of steady traffic, the
   page's state and color track the API every second with no flip, and
   the idle fabric reads fully quiet.
@@ -185,9 +207,14 @@ icons) is decoration and holds no number.
   gated on a poll pass. The map draws a host as a small box under its
   leaf, with a thin neutral edge and **no numbers** — a host has no
   counters and runs no LLDP, so there is nothing to measure on it.
+  The switch port it plugs into is a polled Interface, and the map
+  does not yet color host wires from that end's rate (#53; review
+  round 2 found the copy claimed the wire itself was unmeasured —
+  fixed to say the host is, the switch end is not yet drawn).
 * A host's detail panel says exactly that ("host · not managed",
   "wired to leafN:Ethernet8") instead of fetching a `/devices/{host}`
-  that does not exist.
+  that does not exist. Clicking the host's wire opens this same
+  panel (round 2, F2 — the wire's key is Intent, not a Link).
 
 ### Cytoscape 3.33.1
 
@@ -219,6 +246,10 @@ the detail panel carry the numbers. The decision is pure and planted
 (`dirMark`); the geometry is the position vector between the edge's
 two endpoint nodes. Exact per-direction numbers were always in the
 detail panel; the map now says which way, the panel says how much.
+The 2× edge between the arrow and the word "both" is deliberate: it
+only swaps a word on the label, never a color, so a jittering pair
+crossing it cannot flash (review round 1, F4 kept this edge with
+reason; the color path has no threshold at all).
 
 ### No-lab and empty states
 
@@ -229,6 +260,32 @@ detail panel; the map now says which way, the panel says how much.
   history" in the detail panel, and "stream lost" on a dropped event
   stream. These are drawn, not left empty. (Full no-lab appearance is
   a judge-focus item for the review rounds.)
+* **A failed pass is its own state** (review round 1): the topology
+  event carries only an error, and while it stands the page must not
+  sit under a LIVE badge with the last pass frozen as if it were
+  current. The banner says what failed, the edges dim to no data, and
+  the last pass is kept for when a good one lands. The banner has one
+  writer (`renderBanner`) with a priority — failed pass, then lost
+  stream, then first load — because a reconnect to a still-failed
+  pass must not present a healthy page over a dimmed map. The related
+  stream fix: the controller's pass counter restarts at 1 on every
+  boot, so the page drops its sequence guard when the stream
+  re-opens — otherwise a controller restart froze the map under a
+  LIVE badge refusing the new boot's events as "older".
+* The one external dependency is a pinned CDN file. If it did not
+  load, the page says so (and the tag carries an SRI hash) instead of
+  showing a blank map.
+* **Known limit, narrowed at the finish** (review round 1, F15; final
+  matrix): below about 353 px the graph layout renders zoomed out —
+  the spine/leaf rows have a layout floor. The page-level shrink is
+  fixed (the legend's max-content width used to force the whole page
+  wider than a 280 px screen; under 360 px the legend hides its
+  labels and the page no longer zooms out — the final matrix is
+  0 broken at 280 and 320). What stays: the drawing inside the graph
+  is small at phone widths. The scope is a desktop tool readable at
+  1280, so this is recorded so nobody calls the map mobile-ready; a
+  real phone layout would mean re-laying out the rows for phone
+  widths.
 
 ## Measured timings and rates
 
@@ -243,6 +300,103 @@ detail panel; the map now says which way, the panel says how much.
 | Link up | clean in the next `topology` event |
 | Ping stream rate | ~83 packets/s in the lab (not the nominal 100/s), 1400-byte payload |
 
+## Verification: the property ledger (stage 5)
+
+The must-not-break promise — the heat map never shows a number or
+color the API does not back — is now six checked properties, recorded in
+`verify/ledger.tsv`, which travels with the branch. The checker is
+`verify/check.mjs`: a model of the page (one Link, one pass guard, two
+scales, one stream, one failed pass) that visits every state it can
+reach — **182,028 states, 2,002,020 transitions, exhaustive, 47 checks
+pass in about 36 seconds**. Rerun all of it with `100x verify run`; one
+row is `node verify/kind-filter.mjs <kind>`.
+
+* **The code under test is the page's own.** The sequence rule
+  (`eventSeq`), the event normalization (`applyBody`) and the per-edge
+  display (`edgeDisplay`) moved out of `app.js` into `util.js` in this
+  stage, so the model runs the same functions the screen runs. There is
+  no second source of truth in the browser, and now there cannot be.
+  The page is behaviorally identical after the move: 55 web checks,
+  and a probe on four viewports — labels ("851 kb/s both"), the legend,
+  the panel's scale word before and after the toggle, the demo's
+  classes, narrow-stage label drop, zero console errors.
+* **The spec is independent.** The model restates the promises in its
+  own words with its own numbers (the ramp bounds 0.05/0.25/0.6/0.9,
+  the 1 kb/s floor, the mid-heat pin, the seq rule), so a defect in the
+  page's computation cannot define its own correctness. The guard runs
+  the real `eventSeq` against every state and every seq value — older,
+  equal, newer, fractional, missing — and every refusal hands the state
+  back unchanged.
+* **The level is exhaustive for all six rows**, so each pass is a proof
+  for the model and its bounds. The liveness rows prove the page's half
+  under strong fairness: an applied pass is shown in the same step, a
+  flap the diff reports becomes a ghost, and the stream recovers. The
+  three-interval (~15 s) bound itself is the controller's cadence, and
+  the captures above measure it (traffic and the flap seen within a few
+  intervals).
+* **What the check found.** Three mismatches where the model's spec was
+  stronger than the code, resolved by mirroring the code and recording
+  it: with no speed polled, `linkHeat`'s last resort labels a no-data
+  Link with the quieter end's rate (API-backed, but only visible when
+  that Link is selected — carried forward as a cleanup); two of the
+  model's own spec sentences were too strong and were corrected. Four
+  mutation survivors then showed the model never sees the key format
+  the patch panel interops with, the diff's two-endpoint matching, the
+  sparkline geometry and the panel's formatters, so the checker head
+  now carries whole-result literal tests for them (properties.md: keep
+  a few whole-result tests; a defect there is invisible to every guard,
+  post and invariant).
+* **The mutation campaign.** `100x verify mutate --all` over
+  `poc/web/util.js`, 30 single-edit defects per row (seed 1), run
+  three times as the loop closed. The first run caught 16 of 30 across
+  the union of kinds; the 14 true survivors all sat where the one-Link
+  model never visits — the heat words, the relative rank's middle
+  thresholds, `dirMark`'s both-movers branch, `deviceProblem`, the
+  formatter digits, `fabricLayout`'s order/fan-out/orphan, `bundleLinks`
+  ' null-sent member, `linkState`'s "unexpected" and `applyBody`'s
+  inner-seq fallback — and the checker head now asserts a literal for
+  each. The second run left two alive, both assertion gaps of my own
+  (a `dirMark` literal that returned past the mutated line, a `fmtBits`
+  literal that missed the `toFixed(1)` branch); plugged. **Final: the
+  postcondition and invariant rows catch 30 of 30; the state,
+  transition, precondition and liveness rows catch 26 of 30 — the four
+  they leave (the null check, `linkHeat`'s condition, `heatBounds`'
+  skip, the scale branch) are display-math defects, caught by exactly
+  the rows whose promises they violate. Union: 30 of 30.** Each row's
+  first caught defect is its failing run, in `verify/red/`.
+* **Re-synced after review round 1.** The scale fixes changed the
+  display code, so the ledger's rows went stale by design and the upkeep
+  pass ran: the model was restated from the code (the continuous rank
+  blend, measured-quiet `h0`, and a new `passError` state with a
+  `passFail` step and a `pass-error-dims` invariant for the failed-pass
+  fix), all six row commands re-ran green, a seeded measured-quiet
+  defect failed `inv:display-relative` with a counterexample before it
+  was restored, and `mutate heat-invariant` (seed 7, 10 defects) caught
+  6 — every survivor read: one unreachable fallback branch (the last
+  ramp step's `upTo` is Infinity, so the mutation changes nothing a
+  person could see), one zero/zero arrow choice (arbitrary by nature),
+  and two planted-test territories where the row's command does not
+  reach — one of them a real gap, `fmtBits` never tried in [10, 11),
+  closed with a literal. The web checks stand at 56.
+* **Re-synced after review round 2, and the union closed.** Round 2
+  moved the moving floor to 5 kb/s (boundaries 4999/5000 in the model),
+  gave `fmtPct` its significant figures and capped `fabricLayout` —
+  again restated from the code, again green on every row, and a seeded
+  4000-floor defect failed `inv:display-relative` with the 4999 b/s
+  counterexample before restore. `mutate --all` (seed 11, five
+  single-edit defects across all six rows) left three survivors in the
+  one-Link model's stated scope — a middle blend step, the
+  quietest-mover raise, `applyBody`'s own refusal — and three
+  whole-result literals in the checker head now pin them: **union 5/5
+  killed**, postcondition killing all five including the eventSeq
+  guard the other rows leave kind-scoped. The web checks stand at 58.
+* **What is not covered.** The Go side of the boundary — the API
+  bodies, the polling cadence, the fake driver — is waived with reasons
+  in the ledger and covered by `make test` and the captures above.
+  Bundles, the label's show/hide decision, narrow-stage label drop and
+  an API that reports a utilization above 1 are stated assumptions of
+  the model, not checked properties.
+
 ## Assumptions added
 
 No new assumption on the network or SONiC. Two UI display choices are
@@ -251,7 +405,7 @@ recorded here rather than in the model's table:
 * The color scale defaults to **relative** (log, across the Links
   moving right now), with an on-page toggle to absolute. This is a
   display decision forced by lab scale, not a measurement.
-* A direction is "moving" at or above **1 kb/s**; below that it is
+* A direction is "moving" at or above **5 kb/s**; below that it is
   background and is not ranked.
 
 ## Proposals informed
@@ -324,6 +478,18 @@ recorded here rather than in the model's table:
 * **Traffic script duration**: the self-contained ping stream runs to
   a deadline (1 h for the persistent form); a longer or
   interruptible generator is a later nicety.
+* **The `linkHeat` label last resort** (found by the property model):
+  with no speed polled, no direction has a utilization, and a no-data
+  Link's label rate falls back to the quieter end's rate. The number
+  is API-backed and only visible when that Link is selected, but
+  `valueBps` should be null when `value` is null. The model mirrors
+  the behavior exactly, so the fix will need a `100x verify sync`.
+* **Host attachment links show no activity** (owner, after M3 merged):
+  hosts run no LLDP, so their links are never discovered and the
+  attachments carry no rates — the first and last hop of every flow
+  stays cold on the map. The owner's direction: use the counters on the
+  switch interfaces facing the hosts, so the hosts themselves never
+  need querying. Filed as #53.
 
 ## Appendix: captured bodies (ask 6)
 

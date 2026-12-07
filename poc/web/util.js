@@ -74,15 +74,17 @@ export function linkHeat(link) {
 export function relativeClass(value, min, max) {
   if (value == null || min == null || max == null) return null;
   if (value <= 0 || min <= 0 || max < min) return null;
-  let t;
   const span = Math.log10(max / min);
-  // A span under 2x means the moving Links are equally busy, and the
-  // log scale has nothing to rank: with span near zero, the ratio of
-  // two tiny logs is floating-point noise and the class flips on
-  // every event. Pin them at mid heat, not hot — the same call the
-  // one-moving-Link case makes.
-  if (span < 0.3) t = 0.6;
-  else t = Math.log10(value / min) / span;
+  // A near-zero span means the moving Links are equally busy, and the
+  // ratio of two tiny logs is floating-point noise that flips the
+  // class on every event. A hard pin at one span threshold only moved
+  // that flicker to the threshold (review round 1), so the rank
+  // blends continuously toward the top of the range as the span
+  // closes: an even set reads busiest, a set with spread reads its
+  // rank, and no edge exists to flip on.
+  const w = Math.min(1, Math.max(0, (SPAN_PIN - span) / SPAN_PIN));
+  const raw = span <= 0 ? 1 : Math.log10(value / min) / span;
+  const t = raw + (1 - raw) * w;
   if (t < 0.2) return "h0";
   if (t < 0.4) return "h1";
   if (t < 0.6) return "h2";
@@ -90,12 +92,23 @@ export function relativeClass(value, min, max) {
   return "h4";
 }
 
+// SPAN_PIN is the span, in decades, under which the rank blends toward
+// the top of the live range. At span 0 (an even or lone moving set)
+// the blend is complete and every mover reads busiest; at span SPAN_PIN
+// and above the blend is gone and the rank is the plain log ratio.
+const SPAN_PIN = 0.3;
+
 // A direction counts as "moving" only at or above this bit rate. Below
 // it the fabric is at its LLDP/BGP background and a relative scale
 // would rank noise: with nothing above the floor the scale has no
 // bounds and every Link reads quiet, which is the honest picture.
-// It matches the "moving" threshold demo.sh reports.
-export const MOVING_FLOOR_BPS = 1000;
+// 5 kb/s, not 1: the lab's measured idle background peaks at 958 b/s
+// across all 12 uplink ends (review round 2, F5), and one more BGP
+// neighbor would push 1 kb/s over — a lone Link at 1.05 kb/s would
+// then be the whole moving set and read busiest, the opposite of
+// "the rest of the fabric stays still". It matches the "moving"
+// threshold demo.sh reports.
+export const MOVING_FLOOR_BPS = 5000;
 
 // heatBounds returns [min, max] sent utilization over every direction
 // that is moving (at or above MOVING_FLOOR_BPS), or [null, null] when
@@ -145,6 +158,107 @@ export function dirMark(abBps, baBps, floor = MOVING_FLOOR_BPS) {
 export function relativeMovingClass(value, lo, hi) {
   const cls = relativeClass(value, lo, hi);
   return cls === "h0" ? "h1" : cls;
+}
+
+// unitId is a unit's edge id: the bundle key for a bundle, the Link
+// key for a single Link. Ghosts and Intended Links key by Link.
+export function unitId(u) {
+  return u.members ? u.key : linkKey(u);
+}
+
+// The page's state and display, pulled out of app.js so the property
+// check runs the same code the screen does. These are pure: they take
+// the page's held data and return what the page would hold or draw,
+// and never touch the DOM. The screen half in app.js is these
+// functions with rendering on the end, so there is no second source
+// of truth in the browser.
+
+// eventSeq is the page's sequence rule. An event is applied when its
+// seq is newer than the pass the page last showed, or when either side
+// has no seq yet (the first paint may predate seq). Same-seq events
+// are applied: within a pass the rates event is newer data than the
+// topology event, not a stale one. An older seq is refused and the
+// page keeps what it shows.
+export function eventSeq(pageSeq, bodySeq) {
+  if (bodySeq != null && pageSeq >= 0 && bodySeq < pageSeq) {
+    return { apply: false, seq: pageSeq };
+  }
+  return { apply: true, seq: bodySeq != null ? bodySeq : pageSeq };
+}
+
+// applyBody is the data half of applying an event or a first paint: it
+// normalizes the two event shapes (a rates event carries links as an
+// array; a topology event carries the /links body and the /diff body),
+// applies the sequence rule, and returns what the page would hold. An
+// unapplied body leaves the page exactly as it was.
+export function applyBody(pageSeq, raw, prevDiff) {
+  if (!raw) return { applied: false, seq: pageSeq, body: null };
+  let body;
+  if (Array.isArray(raw.links)) {
+    body = {
+      seq: raw.seq,
+      polled_at: raw.polled_at,
+      rates_at: raw.rates_at,
+      links: raw.links,
+      diff: raw.diff,
+    };
+  } else if (raw.links && typeof raw.links === "object" && Array.isArray(raw.links.links)) {
+    body = {
+      seq: raw.seq != null ? raw.seq : raw.links.seq,
+      polled_at: raw.polled_at || raw.links.polled_at,
+      rates_at: raw.rates_at,
+      links: raw.links.links,
+      diff: raw.diff,
+    };
+  } else {
+    return { applied: false, seq: pageSeq, body: null };
+  }
+  const r = eventSeq(pageSeq, body.seq);
+  if (!r.apply) return { applied: false, seq: pageSeq, body: null };
+  body.diff = body.diff != null ? body.diff : prevDiff;
+  return { applied: true, seq: r.seq, body };
+}
+
+// edgeDisplay is what the map draws for one unit, from the units it
+// renders, the diff and the scale: the heat class for its color, the
+// bit rate its label shows, and whether it is a ghost (an Intended
+// Link the diff says is not discovered: red, no rates, no numbers
+// invented), whether the diff calls it wrong (down or miswired) or
+// one-sided. This is the map's honesty core: a moving Link ranks low
+// to hot on the relative scale, everything else reads the absolute
+// ramp or the not-moving color, and a ghost carries no rate.
+export function edgeDisplay(scale, units, diff, key) {
+  // A discovered unit wins: renderStructure only draws a ghost for a
+  // key that is not discovered, so a Link a stale diff still names is
+  // red through unitState, not a ghost.
+  const u = (units || []).find((x) => unitId(x) === key);
+  const g = u ? null : (ghostLinks(diff) || []).find((x) => linkKey(x) === key);
+  if (g) return { ghost: true, cls: null, labelBps: null, wrong: false, oneSided: false };
+  if (!u) return { ghost: false, cls: null, labelBps: null, wrong: false, oneSided: false };
+  const heat = linkHeat(u);
+  const [lo, hi] = scale === "relative" ? heatBounds(units) : [null, null];
+  const moving = heat.valueBps != null && heat.valueBps >= MOVING_FLOOR_BPS;
+  // Relative: the moving set ranks low to hot; a Link that is measured
+  // and quiet reads the not-moving color, so the map agrees with the
+  // panel and with the legend's "not moving" swatch; a Link with no
+  // utilization at all reads no-data, never quiet (review round 1).
+  // Absolute is the ramp over the utilization, null included.
+  const cls =
+    scale === "absolute"
+      ? heat.cls
+      : moving
+        ? relativeMovingClass(heat.value, lo, hi)
+        : heat.value != null
+          ? "h0"
+          : null;
+  const st = unitState(u, diff);
+  return {
+    ghost: false,
+    cls,
+    labelBps: heat.valueBps,
+    wrong: st === "down" || st === "miswired",
+    oneSided: st === "one-sided",
+  };
 }
 
 export function linkKey(link) {
@@ -309,7 +423,13 @@ export function fmtBits(bps) {
 // not clamped: the map never invents a number the API did not give.
 export function fmtPct(u) {
   if (u == null) return "—";
-  return (u * 100).toFixed(1) + "%";
+  const p = u * 100;
+  // A small real utilization must not flatten to "0.0%" — the same
+  // promise fmtBits keeps for rates (review round 2, F6). Below
+  // 0.05% the number gets two significant figures: 8.3e-6 reads
+  // "0.00083%", not zero. Zero stays zero: it is zero.
+  if (p > 0 && p < 0.05) return p.toPrecision(2) + "%";
+  return p.toFixed(1) + "%";
 }
 
 // fmtTime renders an RFC 3339 time as local wall time, "10:00:03.214",
@@ -348,9 +468,15 @@ export function fabricLayout(devices, attachments, w, h) {
   for (const d of hosts) row[d] = 2;
   const pos = {};
   const padX = Math.max(64, w * 0.055);
+  // The drawing is capped and centered: on an ultrawide stage the
+  // rows spread past 2300 px and the edges become long, thin,
+  // low-contrast lines that lose the chosen look (review round 2,
+  // F10). Beyond the cap the rows stay compact in the middle.
+  const usable = Math.min(w - 2 * padX, 1400);
+  const x0 = (w - usable) / 2;
   const yForRow = (r) => h * (r === 0 ? 0.24 : r === 1 ? 0.54 : 0.84);
   const spread = (list, y) => list.forEach((d, i) => {
-    pos[d] = { x: padX + (w - 2 * padX) * (i + 0.5) / list.length, y };
+    pos[d] = { x: x0 + usable * (i + 0.5) / list.length, y };
   });
   spread(names.filter((d) => row[d] === 0), yForRow(0));
   spread(names.filter((d) => row[d] === 1), yForRow(1));
@@ -368,7 +494,7 @@ export function fabricLayout(devices, attachments, w, h) {
     const list = perLeaf[leaf];
     const cx = pos[leaf]
       ? pos[leaf].x
-      : padX + (w - 2 * padX) * (li + 0.5) / leafNames.length;
+      : x0 + usable * (li + 0.5) / leafNames.length;
     list.forEach((host, i) => {
       pos[host] = { x: cx + (i - (list.length - 1) / 2) * 56, y: hostY };
     });

@@ -9,14 +9,22 @@
   --panel-edge: #1f3355;
   --ink: #e8eef8;       /* readouts */
   --mute: #8fa3bf;      /* labels */
-  --accent: #d4a72c;    /* selection, interactive */
+  --accent: #d4a72c;    /* interactive controls, sparkline */
+  /* Selection is its own token, off the ramp: --accent equals h2, so
+     selecting a medium-heat Link used to repaint it "medium" (review
+     round 2, F1). White reads as "chosen" on the dark stage and is
+     no heat class. */
+  --sel: #f5f7fa;
   --h0: #1e3a5f;        /* quiet  <5%  */
   --h1: #2c6e8f;        /* low    <25% */
   --h2: #d4a72c;        /* medium <60% */
   --h3: #e07b39;        /* high   <90% */
   --h4: #e04839;        /* hot    90%+ */
   --nodata: #33415c;    /* no data yet */
-  --bad: #e04839;
+  /* Broken is off the ramp: in a network tool red means down, and the
+     ramp's top is red for busy — the two must never share a hue
+     (review round 1). Magenta reads as alarm without being heat. */
+  --bad: #e0559e;
   --ok: #4ade80;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -148,16 +156,37 @@ main {
   gap: var(--s-1);
 }
 
+/* The scale toggle is a two-state segmented control: the dotted-under
+   underline read as a title, not a control, and it was easy to miss
+   that an absolute scale exists (review round 2, F7). */
 #scale-toggle {
   grid-column: 1 / -1;
+  justify-self: start;
+  display: inline-flex;
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  overflow: hidden;
   font-family: var(--mono);
   font-size: var(--fs-label);
   letter-spacing: 0.08em;
-  color: var(--accent);
-  cursor: pointer;
   user-select: none;
-  border-bottom: 1px dotted var(--accent);
 }
+
+#scale-toggle button {
+  appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 3px 12px;
+  color: var(--mute);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+#scale-toggle button + button { border-left: 1px solid var(--panel-edge); }
+#scale-toggle button:hover { color: var(--ink); }
+#scale-toggle button.on { background: var(--panel-edge); color: var(--ink); }
 
 .legend-row, .legend-labels { display: contents; }
 
@@ -345,4 +374,30 @@ main {
   #stream { margin-left: 0; }
   #statusbar { flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
   #readonly { margin-left: 0; }
+}
+
+/* A landscape phone has no room for both the map and the first-load
+   hint: at 390 px tall the 40vh panel clipped it mid-line (review
+   round 2, F9). The hint is decoration; the map and the status bar
+   carry the story. */
+@media (max-height: 420px) {
+  .panel-hint { display: none; }
+}
+
+/* The segmented control's touch targets: the guidelines ask 44 px,
+   and a 20 px-tall segment is a weak target (100x shots). Phones get
+   it by width; high-DPR screens (a tablet in landscape) by density,
+   so a desktop stays compact. */
+@media (max-width: 900px), (min-resolution: 2dppx) {
+  #scale-toggle button { min-height: 44px; display: inline-flex; align-items: center; }
+}
+
+/* Below 360 px the legend's max-content width forced the whole page
+   wider than the screen and the phone zoomed the page out (final
+   matrix, F15's floor). The swatches and the toggle carry the scale;
+   the words hide. The graph's own layout still has its 353 px floor
+   — recorded — but the page no longer shrinks. */
+@media (max-width: 360px) {
+  #legend { width: auto; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .legend-labels { display: none; }
 }
