@@ -58,6 +58,8 @@ const state = {
   vnetOpen: null,    // the fetched detail of the open network
   vnetBusy: false,   // an apply or store is in flight; buttons disable
   vnetLoading: null, // the network whose detail fetch is in flight
+  vnetPanelAt: 0,    // when the open detail last re-rendered, so rates events do not storm it
+  vnetLog: [],       // recent vnet events, newest first: the operator's audit of what moved
   create: null,       // {name, vlanId, gateway, members: [{device,name}]}
   createStored: null, // the stored Virtual Network of the open preview
   createPlan: null,   // its plan
@@ -935,6 +937,21 @@ function vnetErrHTML() {
   return state.vnetErr ? '<div class="vn-note err">' + esc(state.vnetErr) + "</div>" : "";
 }
 
+// vnetLogHTML is the page's audit of what moved: the recent vnet
+// events, newest first, straight from the event stream. An empty log
+// says nothing rather than drawing an empty box.
+function vnetLogHTML() {
+  if (!state.vnetLog.length) return "";
+  const rows = state.vnetLog
+    .map(
+      (e) =>
+        '<div class="vn-rate"><span>' + esc(e.name) + "</span>" +
+        '<span class="meta">' + esc(e.status) + " · " + fmtTime(e.time) + "</span></div>",
+    )
+    .join("");
+  return '<div class="panel-title">RECENT CHANGES</div><div class="vn-list">' + rows + "</div>";
+}
+
 // planHTML renders a plan the way the API's preview does: the
 // controller's own steps, one per line, in order.
 function planHTML(plan) {
@@ -970,6 +987,33 @@ function memberChips(members) {
   );
 }
 
+// memberRatesHTML shows what each member port carries right now — the
+// numbers behind the wire's color on the map (#53's counters, from
+// /devices, never from a host). A port with no reading yet says so.
+// The block re-renders while the detail is open, at most every few
+// seconds, so the panel stays as live as the map (the same throttle
+// the device panel uses).
+function memberRatesHTML(members) {
+  if (!members || !members.length) return "";
+  const rows = members
+    .map((m) => {
+      const r = state.attRates[m.device + ":" + m.name];
+      const meta =
+        r && (r.in_bps != null || r.out_bps != null)
+          ? "in " + fmtBits(r.in_bps) + " · out " + fmtBits(r.out_bps)
+          : "no reading yet";
+      return (
+        '<div class="vn-rate"><span>' + esc(m.device) + ":" + esc(m.name) +
+        '</span><span class="meta">' + meta + "</span></div>"
+      );
+    })
+    .join("");
+  return (
+    '<div class="panel-title">PORT RATES</div><div class="vn-list">' + rows + "</div>" +
+    '<div class="detail-note">The switch\'s port counters — the same numbers that color the wire on the map.</div>'
+  );
+}
+
 function renderVNetList() {
   const rows = state.vnetList
     .map((s) => {
@@ -992,6 +1036,7 @@ function renderVNetList() {
       : '<div class="vn-empty">No Virtual Networks. <b>+ NEW</b> creates one: ' +
         "click the host-facing nodes on the map to pick member ports, and the " +
         "controller previews the exact changes before it writes anything.</div>") +
+    vnetLogHTML() +
     '<div class="detail-note">Statuses come from the controller verifying ' +
     'every pass: <b>pending</b> never applied, <b>applied</b> the switch holds the intent, ' +
     "<b>drifted</b> changed by hand, <b>partially-applied</b>/<b>failed</b> a stopped apply.</div>";
@@ -1197,6 +1242,7 @@ function renderVNetOpen() {
   const b = state.vnetOpen;
   const vn = b.virtual_network;
   const del = isDeletePlan(b.plan);
+  state.vnetPanelAt = Date.now();
   const diffs = (b.diffs || []).length
     ? '<div class="panel-title">DIFFERENCES</div><ul class="vn-diffs">' +
       b.diffs.map((d) => "<li>" + esc(d.detail) + "</li>").join("") + "</ul>"
@@ -1210,6 +1256,7 @@ function renderVNetOpen() {
     '<div class="sub">' + esc(vn.device) + " · VLAN " + vn.vlan_id +
     (vn.gateway ? " · gateway " + esc(vn.gateway) : "") + "</div>" +
     '<div class="panel-title">MEMBERS</div>' + memberChips(vn.members) +
+    memberRatesHTML(vn.members) +
     diffs +
     (b.plan ? planHTML(b.plan) +
       (del ? '<div class="vn-note">This is the delete plan: applying it removes the network and puts the ports\' previous addresses back. The switch is untouched until then.</div>' : "")
@@ -1402,6 +1449,12 @@ function applyLinksBody(raw) {
   // A structural redraw replaces the elements and with them any
   // classes: re-ring the Virtual Network's member ports.
   refreshVNetHighlight();
+  // The open detail carries live numbers (the member port rates):
+  // re-render it at most every few seconds, the throttle the device
+  // panel uses, so a stream of rates events cannot storm it.
+  if (state.vnetMode && state.vnetOpen && Date.now() - state.vnetPanelAt > 3000) {
+    renderVNetOpen();
+  }
 }
 
 // ---- heat scale ---------------------------------------------------
@@ -1516,10 +1569,17 @@ function startStream() {
     // the page already has when the body carries none.
     try { applyLinksBody(JSON.parse(ev.data)); } catch { /* ditto */ }
   });
-  es.addEventListener("vnet", () => {
+  es.addEventListener("vnet", (ev) => {
     // A Virtual Network's status moved (or it was deleted): reload the
     // list and re-render the panel; the open detail re-fetches only if
-    // its own summary changed (refreshVNet compares).
+    // its own summary changed (refreshVNet compares). The event is
+    // also the page's audit of what moved when, newest first.
+    try {
+      const body = JSON.parse(ev.data);
+      if (body && body.name) {
+        state.vnetLog = [{ time: body.time, name: body.name, status: body.status }, ...state.vnetLog].slice(0, 12);
+      }
+    } catch { /* one bad event must not kill the stream */ }
     refreshVNet();
   });
 }

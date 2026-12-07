@@ -417,6 +417,27 @@ main {
   white-space: nowrap;
 }
 
+/* A read-only row of the same shape as a list row: the member port
+   rates in the detail, and the recent-changes log in the list. The
+   meta wraps instead of overflowing: "in 945 kb/s · out 945 kb/s" is
+   wider than a narrow panel. */
+.vn-rate {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  background: var(--bg);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: var(--s-2) var(--s-3);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+}
+.vn-rate .meta {
+  color: var(--mute);
+  margin-left: auto;
+}
+
 /* The status dot: one colour per place the network stands. */
 .vn-dot {
   width: 9px;
