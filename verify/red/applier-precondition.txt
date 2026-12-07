@@ -1,0 +1,11 @@
+# made by 100x verify mutate
+# command: cd poc && go test ./internal/vnet/ -run TestPropertyPlanPrecondition -count=1
+# defect: poc/internal/model/vnet.go:98 edit: vn.VLANID < MinVLANID becomes vn.VLANID < 0
+# exit: 1
+# digest: 565e378471d8991d
+FAIL  applier-precondition. a planted defect made the check fail at poc/internal/model/vnet.go:98: edit: vn.VLANID < MinVLANID becomes vn.VLANID < 0 (exit 1)
+--- FAIL: TestPropertyPlanPrecondition (0.00s)
+    plan_property_test.go:244: VLAN 1, which this image cannot manage: accepted, want a refusal
+FAIL
+FAIL	github.com/dtalayco/allium/poc/internal/vnet	0.142s
+FAIL

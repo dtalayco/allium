@@ -1,0 +1,28 @@
+# made by 100x verify mutate
+# command: cd poc && go test ./internal/driver/sonic/ -run TestPropertySystemInvariant -count=1
+# defect: poc/internal/driver/sonic/apply.go:85 edit: vnet.StepResult{Step: s, OK: true} becomes vnet.StepResult{Step: vnet.Step{Kind: s.Kind, Device: s.Device, VLANID: s.VLANID}, OK: true}
+# exit: 1
+# digest: 89470aca1e39fbea
+FAIL  applier-invariant. a planted defect made the check fail at poc/internal/driver/sonic/apply.go:85: edit: vnet.StepResult{Step: s, OK: true} becomes vnet.StepResult{Step: vnet.Step{Kind: s.Kind, Device: s.Device, VLANID: s.VLANID}, OK: true} (exit 1)
+--- FAIL: TestPropertySystemInvariant (20.05s)
+    applier_property_test.go:308: members1 gw: result 0 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members1 gw: result 1 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members1 gw: result 3 is "add-member" :, want "add-member" leaf1:Ethernet8
+    applier_property_test.go:308: members1 gw10.1.100.1/24: result 0 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members1 gw10.1.100.1/24: result 1 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members1 gw10.1.100.1/24: result 3 is "add-member" :, want "add-member" leaf1:Ethernet8
+    applier_property_test.go:308: members2 gw: result 0 is "remove-address" :, want "remove-address" leaf1:Ethernet12
+    applier_property_test.go:308: members2 gw: result 1 is "remove-address" :, want "remove-address" leaf1:Ethernet12
+    applier_property_test.go:308: members2 gw: result 2 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members2 gw: result 3 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members2 gw: result 5 is "add-member" :, want "add-member" leaf1:Ethernet12
+    applier_property_test.go:308: members2 gw: result 6 is "add-member" :, want "add-member" leaf1:Ethernet8
+    applier_property_test.go:308: members2 gw10.1.100.1/24: result 0 is "remove-address" :, want "remove-address" leaf1:Ethernet12
+    applier_property_test.go:308: members2 gw10.1.100.1/24: result 1 is "remove-address" :, want "remove-address" leaf1:Ethernet12
+    applier_property_test.go:308: members2 gw10.1.100.1/24: result 2 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members2 gw10.1.100.1/24: result 3 is "remove-address" :, want "remove-address" leaf1:Ethernet8
+    applier_property_test.go:308: members2 gw10.1.100.1/24: result 5 is "add-member" :, want "add-member" leaf1:Ethernet12
+    applier_property_test.go:308: members2 gw10.1.100.1/24: result 6 is "add-member" :, want "add-member" leaf1:Ethernet8
+FAIL
+FAIL	github.com/dtalayco/allium/poc/internal/driver/sonic	20.213s
+FAIL

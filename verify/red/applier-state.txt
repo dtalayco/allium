@@ -1,0 +1,46 @@
+# made by 100x verify mutate
+# command: cd poc && go test ./internal/vnet/ -run TestPropertyPlanState -count=1
+# defect: poc/internal/vnet/plan.go:138 edit: plan.Steps = append(plan.Steps, Step{Kind: StepCreateVLAN, Device: vn.Device, VLANID: vid}) becomes plan.Steps = append(plan.Steps, Step{Kind: StepAddMember, Device: vn.Device, VLANID: vid})
+# exit: 1
+# digest: 74e63441365d64fb
+FAIL  applier-state. a planted defect made the check fail at poc/internal/vnet/plan.go:138: edit: plan.Steps = append(plan.Steps, Step{Kind: StepCreateVLAN, Device: vn.Device, VLANID: vid}) becomes plan.Steps = append(plan.Steps, Step{Kind: StepAddMember, Device: vn.Device, VLANID: vid}) (exit 1)
+--- FAIL: TestPropertyPlanState (0.00s)
+    plan_property_test.go:112: members1 gw vid0: step 2 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members1 gw vid0: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members1 gw vid2: step 2 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members1 gw vid2: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members1 gw vid4094: step 2 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members1 gw vid4094: add-member step leaf1: add : untagged to VLAN 4094
+    plan_property_test.go:112: members1 gw10.1.100.1/24 vid0: step 2 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members1 gw10.1.100.1/24 vid0: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members1 gw10.1.100.1/24 vid2: step 2 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members1 gw10.1.100.1/24 vid2: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members1 gw10.1.100.1/24 vid4094: step 2 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members1 gw10.1.100.1/24 vid4094: add-member step leaf1: add : untagged to VLAN 4094
+    plan_property_test.go:112: members2 gw vid0: step 4 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members2 gw vid0: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members2 gw vid2: step 4 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members2 gw vid2: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members2 gw vid4094: step 4 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members2 gw vid4094: add-member step leaf1: add : untagged to VLAN 4094
+    plan_property_test.go:112: members2 gw10.1.100.1/24 vid0: step 4 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members2 gw10.1.100.1/24 vid0: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members2 gw10.1.100.1/24 vid2: step 4 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members2 gw10.1.100.1/24 vid2: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members2 gw10.1.100.1/24 vid4094: step 4 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members2 gw10.1.100.1/24 vid4094: add-member step leaf1: add : untagged to VLAN 4094
+    plan_property_test.go:112: members3 gw vid0: step 6 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members3 gw vid0: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members3 gw vid2: step 6 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members3 gw vid2: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members3 gw vid4094: step 6 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members3 gw vid4094: add-member step leaf1: add : untagged to VLAN 4094
+    plan_property_test.go:112: members3 gw10.1.100.1/24 vid0: step 6 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members3 gw10.1.100.1/24 vid0: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members3 gw10.1.100.1/24 vid2: step 6 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members3 gw10.1.100.1/24 vid2: add-member step leaf1: add : untagged to VLAN 2
+    plan_property_test.go:112: members3 gw10.1.100.1/24 vid4094: step 6 kind "add-member", want "create-vlan"
+    plan_property_test.go:128: members3 gw10.1.100.1/24 vid4094: add-member step leaf1: add : untagged to VLAN 4094
+FAIL
+FAIL	github.com/dtalayco/allium/poc/internal/vnet	0.147s
+FAIL

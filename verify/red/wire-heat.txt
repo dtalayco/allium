@@ -1,0 +1,94 @@
+# made by 100x verify mutate
+# command: cd poc && node web/util.test.mjs
+# defect: poc/web/util.js:300 edit: const value = bps != null && speed ? bps / speed : null; becomes const value = bps != null && speed !== null ? bps / speed : null;
+# exit: 1
+# digest: e7f9e0989230574a
+FAIL  wire-heat. a planted defect made the check fail at poc/web/util.js:300: edit: const value = bps != null && speed ? bps / speed : null; becomes const value = bps != null && speed !== null ? bps / speed : null; (exit 1)
+ok 1 - known pair: utilization of 958400 bps on 100 Gb/s
+ok 2 - known pair: color class for 9.584e-6 is h0 (quiet)
+ok 3 - step boundaries are exclusive, in order
+ok 4 - no speed: null utilization is no data, never quiet
+ok 5 - busier direction wins, with its own bps
+ok 6 - the other way round: b_to_a busier
+ok 7 - one direction only: the one that has data
+ok 8 - all-null Link: no data, not quiet
+ok 9 - no-speed Link with bps: bps shown, class is no data
+ok 10 - linkKey orders the lower end first, both ways
+ok 11 - linkState: a down discrepancy names the Link
+ok 12 - linkState: a one-sided inconsistency names the Link
+ok 13 - linkState: an empty diff leaves every Link ok
+ok 14 - ghostLinks: down, missing and miswired become ghosts
+ok 15 - ghostLinks: a discrepancy with no intended ends is not a ghost
+ok 16 - bundle: parallel Links group into one unit, summed by direction
+ok 17 - bundle: a member without sent data leaves the direction null
+ok 18 - bundle: a single Link is not a bundle
+ok 19 - unitState: the worst member's state wins
+ok 20 - dirMark: both directions moving within 2x -> both
+ok 21 - dirMark: one direction moving -> its direction
+ok 22 - dirMark: nothing over the moving floor -> null
+ok 23 - relative: quietest h0, busiest h4, mid of a 100x range h2
+ok 24 - relativeMovingClass: the moving set colors low to hot, h0 stays not-moving
+ok 25 - relative: one moving Link reads busiest, not a port-speed claim
+ok 26 - relative: equally busy Links (span under 2x) all read busiest
+ok 27 - relative: the blend has no threshold to flip on
+ok 28 - relative: nulls and zeros give no class
+ok 29 - heatBounds over a body: min and max of moving sent utilizations
+ok 30 - heatBounds: below the floor a Link is not moving
+ok 31 - fmtBits keeps the small-but-real and the large
+ok 32 - fmtPct shows a number over 100%, not a clamp
+ok 33 - fmtPct never flattens a small real rate to zero
+ok 34 - sparkSeries keeps only samples that have an out rate
+ok 35 - sparkPath: two values over 100x34, max on top
+ok 36 - sparkPath: a flat series draws a flat line at the top
+ok 37 - sparkPath: one value and no values draw nothing
+ok 38 - fabricLayout: rows are spines, leaves, hosts, top to bottom
+ok 39 - fabricLayout: each row spreads left to right by name
+ok 40 - fabricLayout: an ultrawide stage caps and centers the drawing
+ok 41 - fabricLayout: a host sits directly below its leaf
+ok 42 - fabricLayout: two hosts on one leaf fan out around it
+ok 43 - fabricLayout: an unknown name falls in the middle row
+ok 44 - fabricLayout: every device lands inside the stage
+ok 45 - eventSeq: an older seq is refused and the page keeps its pass
+ok 46 - eventSeq: same-seq and newer events are applied
+ok 47 - eventSeq: a missing seq on either side never refuses
+ok 48 - applyBody: the topology shape carries links and diff
+ok 49 - applyBody: a rates event keeps the diff the page already has
+ok 50 - applyBody: an older, malformed or absent event is refused
+ok 51 - edgeDisplay: absolute reads the ramp, the label is the hotter direction's rate
+ok 52 - edgeDisplay: absolute with no sent data is no data, never quiet
+ok 53 - edgeDisplay: relative reads a lone moving Link busiest
+ok 54 - edgeDisplay: measured and quiet reads the not-moving color; no counters read no data
+ok 55 - edgeDisplay: a ghost carries no rate and the red word
+ok 56 - edgeDisplay: a discovered Link a stale diff names is wrong, not a ghost
+ok 57 - edgeDisplay: a miswired discovered Link is wrong
+ok 58 - unitId: a bundle keys by device pair, a Link by its Interfaces
+ok 59 - stepLine: every kind renders the way the controller's preview does
+ok 60 - vnetStatusClass: each status has its class
+ok 61 - memberDevice: one Device or none
+node:internal/modules/esm/module_job:702
+    return this.module.evaluateSync();
+                       ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+Infinity !== null
+
+    at file://<project>/poc/web/util.test.mjs:658:10
+    at check (file://<project>/poc/web/util.test.mjs:20:3)
+    at file://<project>/poc/web/util.test.mjs:649:1
+    at #evaluateSync (node:internal/modules/esm/module_job:702:24)
+    at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
+    at node:internal/modules/esm/loader:383:11
+    at TracingChannel.traceSync (node:diagnostics_channel:557:14)
+    at ModuleLoader.importForEntryPoint (node:internal/modules/esm/loader:372:21)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:184:34)
+    at node:internal/main/run_main_module:33:47 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: Infinity,
+  expected: null,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v26.14.0
