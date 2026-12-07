@@ -6,14 +6,14 @@
 # per host, and this script is those commands, so the M4 integration
 # test (vn-traffic.sh) and any hand run share one implementation.
 #
-#   ./vn-readdress.sh in <gateway CIDR> <switch>
+#   ./vn-readdress.sh in <gateway CIDR> <switch> [state file]
 #       Every host wired to <switch> moves its eth1 into the
 #       gateway's subnet: the gateway holds the first address in the
 #       network, so the hosts take the ones above it, in topology
 #       order, and the lab's v4 pool route points at the gateway.
 #       (The lab routes pools, not defaults — apply-addressing.sh's
 #       convention — and the connected subnet needs no route.)
-#   ./vn-readdress.sh out
+#   ./vn-readdress.sh out [state file]
 #       The hosts the last `in` moved go back to the lab's own
 #       addressing for their eth1, v4 and v6, from the lab's
 #       addressing.txt.
@@ -22,7 +22,10 @@
 # a second run lands in the same state; `out` restores by replace
 # after the flush, and with no recorded `in` it does nothing. The
 # hosts an `in` moved are recorded in a state file, so `out` restores
-# exactly those hosts and leaves the rest of the lab alone.
+# exactly those hosts and leaves the rest of the lab alone. The state
+# file defaults to ${TMPDIR:-/tmp}/allium-vn-readdress.hosts; a
+# caller running two scenes at once (the matrix, issue #59) passes
+# one file per scene, and each `out` restores only its own.
 #
 # Environment: as for topo-up.sh (SONIC_LAB, ALLIUM_LAB_NAME).
 set -euo pipefail
@@ -132,9 +135,14 @@ out_one() {
 case ${1:-} in
 in)
 	[ $# -ge 3 ] || usage
+	[ $# -le 4 ] || usage
+	# A caller running two scenes at once passes one state file per
+	# scene; the default keeps the single-scene behavior.
+	state=${4:-$state}
 	in_one "$2" "$3"
 	;;
 out)
+	state=${2:-$state}
 	if [ ! -f "$state" ]; then
 		echo "no recorded 'in': nothing to restore"
 		exit 0
