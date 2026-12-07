@@ -18,11 +18,14 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/dtalayco/allium/poc/internal/driver"
 	"github.com/dtalayco/allium/poc/internal/model"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
 // InterfaceConfig is the configured state of a fake Interface. A
@@ -56,6 +59,13 @@ type Network struct {
 	overrides   map[model.InterfaceID]neighborOverride
 	unreachable map[model.DeviceID]bool
 	traffic     map[model.InterfaceID]trafficRate
+	// config is the CONFIG_DB emulation the write path lands in: the
+	// SONiC driver's keys and shapes, so a test that inspects it sees
+	// what the switch would hold (issue #46).
+	config map[string]map[string]string
+	// ApplyHook, when set, fails the steps it is given — the test's
+	// handle on a failure partway through a plan.
+	ApplyHook func(vnet.Step) error
 }
 
 // New returns an empty Network whose clock is time.Now.
@@ -67,6 +77,7 @@ func New() *Network {
 		overrides:   make(map[model.InterfaceID]neighborOverride),
 		unreachable: make(map[model.DeviceID]bool),
 		traffic:     make(map[model.InterfaceID]trafficRate),
+		config:      make(map[string]map[string]string),
 	}
 }
 
@@ -423,6 +434,64 @@ func (n *Network) oper(i model.InterfaceID) model.OperState {
 func (n *Network) check(id model.DeviceID) error {
 	if n.unreachable[id] {
 		return fmt.Errorf("fake device %s: %w", id, driver.ErrUnreachable)
+	}
+	return nil
+}
+
+// The CONFIG_DB keys the write path uses, as SONiC holds them
+// (doc/poc-notes/m4-vlan-check.md, question 3): the VLAN, its
+// untagged members, the VLAN interface's prefix, and the port
+// addresses the create takes and the delete puts back.
+func vlanKey(vid int) string { return "VLAN|Vlan" + strconv.Itoa(vid) }
+func memberKey(vid int, port model.InterfaceID) string {
+	return "VLAN_MEMBER|Vlan" + strconv.Itoa(vid) + "|" + port.String()
+}
+func gatewayKey(vid int, prefix string) string {
+	return "VLAN_INTERFACE|Vlan" + strconv.Itoa(vid) + "|" + prefix
+}
+func addressKey(port model.InterfaceID, prefix string) string {
+	return "INTERFACE|" + port.String() + "|" + prefix
+}
+
+// portHasAddress reports whether the port still carries an address in
+// the CONFIG_DB emulation. The lab check proved why this matters: a
+// VLAN member written onto a routed port half-applies — the key lands
+// in every database and orchagent never creates the bridge port.
+func (n *Network) portHasAddress(port model.InterfaceID) bool {
+	prefix := "INTERFACE|" + port.String() + "|"
+	for k := range n.config {
+		if strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// applyStep writes one plan step into the CONFIG_DB emulation. The
+// caller holds the mutex. It mirrors internal/driver/sonic/apply.go.
+func (n *Network) applyStep(s vnet.Step) error {
+	switch s.Kind {
+	case vnet.StepRemoveAddress:
+		delete(n.config, addressKey(s.Port, s.Prefix))
+	case vnet.StepRestoreAddress:
+		n.config[addressKey(s.Port, s.Prefix)] = map[string]string{}
+	case vnet.StepCreateVLAN:
+		n.config[vlanKey(s.VLANID)] = map[string]string{"vlanid": strconv.Itoa(s.VLANID)}
+	case vnet.StepAddMember:
+		if n.portHasAddress(s.Port) {
+			return fmt.Errorf("fake device: %s still carries an address, a VLAN member on it would half-apply", s.Port)
+		}
+		n.config[memberKey(s.VLANID, s.Port)] = map[string]string{"tagging_mode": "untagged"}
+	case vnet.StepRemoveMember:
+		delete(n.config, memberKey(s.VLANID, s.Port))
+	case vnet.StepAddGateway:
+		n.config[gatewayKey(s.VLANID, s.Prefix)] = map[string]string{}
+	case vnet.StepRemoveGateway:
+		delete(n.config, gatewayKey(s.VLANID, s.Prefix))
+	case vnet.StepDeleteVLAN:
+		delete(n.config, vlanKey(s.VLANID))
+	default:
+		return fmt.Errorf("fake device: unknown step %q", s.Kind)
 	}
 	return nil
 }

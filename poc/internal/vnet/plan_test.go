@@ -54,7 +54,7 @@ func scenarioVN() model.VirtualNetwork {
 func TestCreatePlanOrder(t *testing.T) {
 	topo, current := fixture(t)
 	vn := scenarioVN()
-	stored, plan, err := CreatePlan(vn, nil, topo, current)
+	stored, plan, err := CreatePlan(vn, nil, topo, current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestCreatePlanAllocates(t *testing.T) {
 	topo, current := fixture(t)
 	vn := scenarioVN()
 	vn.VLANID = 0
-	stored, plan, err := CreatePlan(vn, nil, topo, current)
+	stored, plan, err := CreatePlan(vn, nil, topo, current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestCreatePlanAllocates(t *testing.T) {
 	}
 	// With VLAN 1 taken on leaf1, the next free is 2.
 	taken := []model.VirtualNetwork{{Name: "red", Device: "leaf1", VLANID: 1}}
-	stored2, _, err := CreatePlan(vn, taken, topo, current)
+	stored2, _, err := CreatePlan(vn, taken, topo, current, nil)
 	if err != nil || stored2.VLANID != 2 {
 		t.Fatalf("with 1 taken: got %d, %v; want 2", stored2.VLANID, err)
 	}
@@ -106,7 +106,7 @@ func TestCreatePlanAllocates(t *testing.T) {
 func TestCreatePlanSkipsQuietPorts(t *testing.T) {
 	topo, _ := fixture(t)
 	vn := scenarioVN()
-	stored, plan, err := CreatePlan(vn, nil, topo, nil)
+	stored, plan, err := CreatePlan(vn, nil, topo, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +122,14 @@ func TestCreatePlanRefusesBadInput(t *testing.T) {
 	topo, current := fixture(t)
 	vn := scenarioVN()
 	vn.Members = []model.InterfaceID{{Device: "leaf1", Name: "Ethernet0"}}
-	if _, _, err := CreatePlan(vn, nil, topo, current); err == nil {
+	if _, _, err := CreatePlan(vn, nil, topo, current, nil); err == nil {
 		t.Fatal("a member on a fabric Link should refuse the plan")
 	}
 }
 
 func TestDeletePlanIsTheReverse(t *testing.T) {
 	topo, current := fixture(t)
-	stored, _, err := CreatePlan(scenarioVN(), nil, topo, current)
+	stored, _, err := CreatePlan(scenarioVN(), nil, topo, current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestDeletePlanIsTheReverse(t *testing.T) {
 
 func TestPlanIsShowable(t *testing.T) {
 	topo, current := fixture(t)
-	_, plan, err := CreatePlan(scenarioVN(), nil, topo, current)
+	_, plan, err := CreatePlan(scenarioVN(), nil, topo, current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

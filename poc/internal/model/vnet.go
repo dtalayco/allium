@@ -69,11 +69,14 @@ func subnetsOverlap(a, b string) bool {
 
 // ValidateVirtualNetwork reports why vn cannot be Intended State.
 // The set is every other Virtual Network the controller holds, the
-// topology is the Intended topology (members must exist there and
-// carry no fabric Link — a host-facing port), and taken is every
-// subnet already in use on the fabric (switch-port addresses and
-// other gateways): a gateway that overlaps one is not allocatable.
-func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topology, taken []string) error {
+// topology is the Intended topology (members must exist there and be
+// host-facing: no Link at all, or a Link whose peer is a Host — a
+// fabric Link between two switches disqualifies a member), taken is
+// every subnet already in use on the fabric (switch-port addresses
+// and other gateways), and hosts names the Host Devices, which the
+// topology does not mark on its own. A gateway that overlaps a taken
+// subnet is not allocatable.
+func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topology, taken []string, hosts []DeviceID) error {
 	if vn.Name == "" {
 		return errors.New("virtual network has empty name")
 	}
@@ -93,8 +96,10 @@ func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topol
 		if topo == nil || !topo.HasInterface(m) {
 			return fmt.Errorf("virtual network %q member %s is not in the Intended topology", vn.Name, m)
 		}
-		if _, ok := topo.LinkAt(m); ok {
-			return fmt.Errorf("virtual network %q member %s is on a fabric Link, not host-facing", vn.Name, m)
+		if peer, ok := topo.Peer(m); ok {
+			if !isHost(peer.Device, hosts) {
+				return fmt.Errorf("virtual network %q member %s is on a fabric Link, not host-facing", vn.Name, m)
+			}
 		}
 	}
 	if vn.VLANID != 0 {
@@ -124,6 +129,16 @@ func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topol
 		}
 	}
 	return nil
+}
+
+// isHost reports whether d is one of the Host Devices.
+func isHost(d DeviceID, hosts []DeviceID) bool {
+	for _, h := range hosts {
+		if h == d {
+			return true
+		}
+	}
+	return false
 }
 
 // AllocateVLANID returns the smallest VLAN ID on device that no

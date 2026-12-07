@@ -105,8 +105,8 @@ func sortedMembers(vn model.VirtualNetwork) []model.InterfaceID {
 // the create will take) plus the ordered plan. current holds the
 // addresses each port carries today: the steps that remove them are
 // the plan's first moves, and they are what delete puts back.
-func CreatePlan(vn model.VirtualNetwork, set []model.VirtualNetwork, topo *model.Topology, current map[model.InterfaceID][]string) (model.VirtualNetwork, Plan, error) {
-	if err := model.ValidateVirtualNetwork(vn, set, topo, takenSubnets(set, current)); err != nil {
+func CreatePlan(vn model.VirtualNetwork, set []model.VirtualNetwork, topo *model.Topology, current map[model.InterfaceID][]string, hosts []model.DeviceID) (model.VirtualNetwork, Plan, error) {
+	if err := model.ValidateVirtualNetwork(vn, set, topo, takenSubnets(set, current), hosts); err != nil {
 		return vn, Plan{}, err
 	}
 	vid := vn.VLANID

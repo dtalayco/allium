@@ -60,6 +60,16 @@ var methods = []method{
 		}
 		return err
 	}},
+	{"Apply", func(t *testing.T, ctx context.Context, d driver.Driver) error {
+		res, err := d.Apply(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if len(res) != 0 {
+			t.Errorf("Apply with no steps returned %d results, want 0", len(res))
+		}
+		return nil
+	}},
 	{"Counters", func(t *testing.T, ctx context.Context, d driver.Driver) error {
 		cs, err := d.Counters(ctx)
 		if err != nil {

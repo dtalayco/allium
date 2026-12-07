@@ -67,7 +67,7 @@ func validVN(t *testing.T) VirtualNetwork {
 func TestValidateVirtualNetworkAcceptsTheScenario(t *testing.T) {
 	topo, taken := vnetFixture(t)
 	vn := validVN(t)
-	if err := ValidateVirtualNetwork(vn, nil, topo, taken); err != nil {
+	if err := ValidateVirtualNetwork(vn, nil, topo, taken, nil); err != nil {
 		t.Fatalf("the M4 scenario should validate: %v", err)
 	}
 }
@@ -99,7 +99,7 @@ func TestValidateVirtualNetworkRefusals(t *testing.T) {
 		vn := base
 		vn.Members = append([]InterfaceID{}, base.Members...)
 		c.mut(&vn)
-		err := ValidateVirtualNetwork(vn, nil, topo, taken)
+		err := ValidateVirtualNetwork(vn, nil, topo, taken, nil)
 		if err == nil {
 			t.Errorf("%s: want a refusal, got nil", c.name)
 			continue
@@ -124,20 +124,20 @@ func TestValidateVirtualNetworkUniqueness(t *testing.T) {
 		Members: []InterfaceID{{Device: "leaf2", Name: "Ethernet8"}},
 		Gateway: gw(t, "10.1.101.1/24"),
 	}
-	if err := ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken); err != nil {
+	if err := ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken, nil); err != nil {
 		t.Fatalf("same VLAN on another Device should be free: %v", err)
 	}
 	// The same VLAN on the same Device is taken.
 	other.Device = "leaf1"
 	other.Members = []InterfaceID{{Device: "leaf1", Name: "Ethernet8"}}
-	err := ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken)
+	err := ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken, nil)
 	if err == nil || !strings.Contains(err.Error(), "already taken") {
 		t.Fatalf("duplicate VLAN on one Device: got %v", err)
 	}
 	// A free VLAN still refuses a gateway overlapping another's.
 	other.VLANID = 200
 	other.Gateway = gw(t, "10.1.100.128/25")
-	err = ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken)
+	err = ValidateVirtualNetwork(other, []VirtualNetwork{blue}, topo, taken, nil)
 	if err == nil {
 		t.Fatal("a free VLAN should still refuse an overlapping gateway, got nil")
 	}

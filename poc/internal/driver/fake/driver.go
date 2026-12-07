@@ -10,6 +10,7 @@ import (
 
 	"github.com/dtalayco/allium/poc/internal/driver"
 	"github.com/dtalayco/allium/poc/internal/model"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
 // fakeDriver implements driver.Driver for one Device of a Network.
@@ -109,6 +110,42 @@ func (d *fakeDriver) Counters(ctx context.Context) (map[string]model.Counters, e
 		c := f.counters
 		c.Time = now
 		out[name] = c
+	}
+	return out, nil
+}
+
+// Apply writes the plan's steps in order and stops at the first
+// failure: the steps after it carry no result. The results say what
+// landed; M4 does not roll back (issue #46).
+func (d *fakeDriver) Apply(ctx context.Context, steps []vnet.Step) ([]driver.StepResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fake device %s: %w", d.id, err)
+	}
+	if d.closed.Load() {
+		return nil, fmt.Errorf("fake device %s: %w", d.id, driver.ErrClosed)
+	}
+	d.net.mu.Lock()
+	defer d.net.mu.Unlock()
+	if err := d.net.check(d.id); err != nil {
+		return nil, err
+	}
+	var out []driver.StepResult
+	for _, s := range steps {
+		if s.Device != d.id {
+			out = append(out, driver.StepResult{Step: s, Err: fmt.Errorf("fake device %s: the step is for %s", d.id, s.Device)})
+			break
+		}
+		if d.net.ApplyHook != nil {
+			if err := d.net.ApplyHook(s); err != nil {
+				out = append(out, driver.StepResult{Step: s, Err: err})
+				break
+			}
+		}
+		if err := d.net.applyStep(s); err != nil {
+			out = append(out, driver.StepResult{Step: s, Err: err})
+			break
+		}
+		out = append(out, driver.StepResult{Step: s, OK: true})
 	}
 	return out, nil
 }

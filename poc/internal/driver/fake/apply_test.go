@@ -1,0 +1,184 @@
+package fake
+
+// The write path against the CONFIG_DB emulation: the order lands,
+// the guard refuses a member on a routed port, a failure mid-plan
+// stops the rest, and the delete puts the addresses back. These are
+// in-package because they inspect the emulation the switch would
+// hold (issue #46).
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/dtalayco/allium/poc/internal/model"
+	"github.com/dtalayco/allium/poc/internal/vnet"
+)
+
+const applyFixture = "testdata/spine-leaf-2x4.yaml"
+
+func applyNetwork(t *testing.T) *Network {
+	t.Helper()
+	n, err := LoadFile(applyFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func scenarioVNFor(t *testing.T) model.VirtualNetwork {
+	t.Helper()
+	return model.VirtualNetwork{
+		Name:    "blue",
+		Device:  "leaf1",
+		VLANID:  100,
+		Members: []model.InterfaceID{{Device: "leaf1", Name: "Ethernet8"}},
+		Gateway: "10.1.100.1/24",
+	}
+}
+
+func currentAddresses() map[model.InterfaceID][]string {
+	return map[model.InterfaceID][]string{
+		{Device: "leaf1", Name: "Ethernet8"}: {"10.1.1.1/24"},
+	}
+}
+
+func TestApplyCreatePlanLandsTheConfigDB(t *testing.T) {
+	n := applyNetwork(t)
+	d, err := n.Driver("leaf1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vn := scenarioVNFor(t)
+	_, plan, err := vnet.CreatePlan(vn, nil, n.Cabling(), currentAddresses(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := d.Apply(context.Background(), plan.Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != len(plan.Steps) {
+		t.Fatalf("got %d results for %d steps", len(results), len(plan.Steps))
+	}
+	for _, r := range results {
+		if !r.OK || r.Err != nil {
+			t.Fatalf("step %s: ok=%v err=%v", r.Step.Kind, r.OK, r.Err)
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, key := range []string{
+		"VLAN|Vlan100",
+		"VLAN_MEMBER|Vlan100|leaf1:Ethernet8",
+		"VLAN_INTERFACE|Vlan100|10.1.100.1/24",
+	} {
+		if _, ok := n.config[key]; !ok {
+			t.Errorf("CONFIG_DB is missing %s", key)
+		}
+	}
+	for _, key := range []string{"INTERFACE|leaf1:Ethernet8|10.1.1.1/24"} {
+		if _, ok := n.config[key]; ok {
+			t.Errorf("CONFIG_DB still holds %s, the create should have taken it", key)
+		}
+	}
+	if got := n.config["VLAN_MEMBER|Vlan100|leaf1:Ethernet8"]["tagging_mode"]; got != "untagged" {
+		t.Errorf("member tagging_mode = %q, want untagged", got)
+	}
+}
+
+func TestApplyRefusesAMemberOnARoutedPort(t *testing.T) {
+	n := applyNetwork(t)
+	d, err := n.Driver("leaf1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.mu.Lock()
+	n.config[addressKey(model.InterfaceID{Device: "leaf1", Name: "Ethernet8"}, "10.1.1.1/24")] = map[string]string{}
+	n.mu.Unlock()
+	steps := []vnet.Step{
+		{Kind: vnet.StepAddMember, Device: "leaf1", VLANID: 100, Port: model.InterfaceID{Device: "leaf1", Name: "Ethernet8"}},
+		{Kind: vnet.StepCreateVLAN, Device: "leaf1", VLANID: 100},
+	}
+	results, err := d.Apply(context.Background(), steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("got %d results, want the plan stopped at the first failure", len(results))
+	}
+	if results[0].OK || results[0].Err == nil || !strings.Contains(results[0].Err.Error(), "still carries an address") {
+		t.Fatalf("first step: ok=%v err=%v, want a refusal naming the address", results[0].OK, results[0].Err)
+	}
+}
+
+func TestApplyStopsAtAFailurePartway(t *testing.T) {
+	n := applyNetwork(t)
+	d, err := n.Driver("leaf1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.ApplyHook = func(s vnet.Step) error {
+		if s.Kind == vnet.StepAddMember {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}
+	vn := scenarioVNFor(t)
+	_, plan, err := vnet.CreatePlan(vn, nil, n.Cabling(), currentAddresses(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := d.Apply(context.Background(), plan.Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The address removal and the VLAN land; the member fails;
+	// nothing after it is attempted.
+	if len(results) != 3 {
+		t.Fatalf("got %d results, want 3 (2 landed + the failure)", len(results))
+	}
+	for _, r := range results[:2] {
+		if !r.OK {
+			t.Errorf("step %s: ok=%v, want the steps before the failure to land", r.Step.Kind, r.OK)
+		}
+	}
+	if results[2].OK || results[2].Err == nil {
+		t.Errorf("failing step reported ok=%v err=%v", results[2].OK, results[2].Err)
+	}
+}
+
+func TestApplyDeletePutsTheAddressesBack(t *testing.T) {
+	n := applyNetwork(t)
+	d, err := n.Driver("leaf1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vn := scenarioVNFor(t)
+	stored, plan, err := vnet.CreatePlan(vn, nil, n.Cabling(), currentAddresses(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Apply(context.Background(), plan.Steps); err != nil {
+		t.Fatal(err)
+	}
+	results, err := d.Apply(context.Background(), vnet.DeletePlan(stored).Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results {
+		if !r.OK || r.Err != nil {
+			t.Fatalf("delete step %s: ok=%v err=%v", r.Step.Kind, r.OK, r.Err)
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if got := n.config[addressKey(model.InterfaceID{Device: "leaf1", Name: "Ethernet8"}, "10.1.1.1/24")]; got == nil {
+		t.Error("the delete did not put 10.1.1.1/24 back on Ethernet8")
+	}
+	for _, key := range []string{"VLAN|Vlan100", "VLAN_MEMBER|Vlan100|leaf1:Ethernet8", "VLAN_INTERFACE|Vlan100|10.1.100.1/24"} {
+		if _, ok := n.config[key]; ok {
+			t.Errorf("CONFIG_DB still holds %s after the delete", key)
+		}
+	}
+}

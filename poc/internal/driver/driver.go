@@ -9,7 +9,9 @@
 //
 // The interface covers what POC milestones M1 and M2 need: listing
 // Interfaces with their state, listing LLDP neighbors, and reading
-// Interface counters. It is read-only for now.
+// Interface counters. M4 added the write path: Apply writes one
+// Virtual Network plan's steps to the Device, in order, and reports
+// per-step results (issue #46).
 package driver
 
 import (
@@ -17,6 +19,7 @@ import (
 	"errors"
 
 	"github.com/dtalayco/allium/poc/internal/model"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
 // Driver gives access to one Device.
@@ -52,6 +55,13 @@ type Driver interface {
 	// Interface name. Each sample's Time is when it was read.
 	Counters(ctx context.Context) (map[string]model.Counters, error)
 
+	// Apply writes the plan's steps to the Device in the order given
+	// and reports one result per step attempted. It stops at the
+	// first failure: the steps after it are not attempted and carry
+	// no result. M4 does not roll back (issue #46); the results say
+	// what landed. A step for another Device fails that step.
+	Apply(ctx context.Context, steps []vnet.Step) ([]StepResult, error)
+
 	// Close releases any resources the Driver holds. After Close,
 	// other methods (except Device) return an error wrapping
 	// ErrClosed. Calling Close more than once is allowed.
@@ -63,6 +73,14 @@ var ErrUnreachable = errors.New("device unreachable")
 
 // ErrClosed reports a call on a Driver after Close.
 var ErrClosed = errors.New("driver closed")
+
+// StepResult is what a Device reported for one plan step: OK when the
+// step landed, Err when it failed and the Driver stopped there.
+type StepResult struct {
+	Step vnet.Step
+	OK   bool
+	Err  error
+}
 
 // Interface is an Interface as a Driver reports it: its name on the
 // Device, and its state apart from counters.
