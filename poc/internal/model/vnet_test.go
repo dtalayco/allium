@@ -83,8 +83,8 @@ func TestValidateVirtualNetworkRefusals(t *testing.T) {
 		{"empty name", func(v *VirtualNetwork) { v.Name = "" }, "empty name"},
 		{"empty device", func(v *VirtualNetwork) { v.Device = "" }, "empty device"},
 		{"no members", func(v *VirtualNetwork) { v.Members = nil }, "no members"},
-		{"VLAN too high", func(v *VirtualNetwork) { v.VLANID = 4095 }, "want 1..4094"},
-		{"VLAN negative", func(v *VirtualNetwork) { v.VLANID = -1 }, "want 1..4094"},
+		{"VLAN too high", func(v *VirtualNetwork) { v.VLANID = 4095 }, "want 2..4094"},
+		{"VLAN negative", func(v *VirtualNetwork) { v.VLANID = -1 }, "want 2..4094"},
 		{"member on another Device", func(v *VirtualNetwork) {
 			v.Members = append(v.Members, InterfaceID{Device: "leaf2", Name: "Ethernet8"})
 		}, "one Device"},
@@ -157,8 +157,8 @@ func TestAllocateVLANID(t *testing.T) {
 		t.Fatalf("leaf1: got %d, %v; want 2 (only 1 is taken there)", id, err)
 	}
 	id, err = AllocateVLANID("leaf3", set)
-	if err != nil || id != 1 {
-		t.Fatalf("leaf3: got %d, %v; want 1 (nothing taken there)", id, err)
+	if err != nil || id != MinVLANID {
+		t.Fatalf("leaf3: got %d, %v; want %d (nothing taken there)", id, err, MinVLANID)
 	}
 	full := []VirtualNetwork{}
 	for i := 1; i <= MaxVLANID; i++ {

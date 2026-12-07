@@ -24,10 +24,20 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/vnet"
 )
+
+// stepInterval is the pause between two plan steps. The image's
+// vlanmgrd loses member events that arrive in the same breath as the
+// VLAN's own — the member handler runs before the VLAN is registered
+// and skips it silently — and a delete of state that never landed
+// throws and jams member handling until vlanmgrd restarts
+// (doc/poc-notes/m4-vlan-check.md, the addendum). A second apart,
+// the whole lifecycle is clean; proven on leaf1 both ways.
+const stepInterval = time.Second
 
 func vlanKey(vid int) string { return "VLAN|Vlan" + strconv.Itoa(vid) }
 func memberKey(vid int, port model.InterfaceID) string {
@@ -48,7 +58,9 @@ func portKey(port model.InterfaceID) string { return "INTERFACE|" + port.Name }
 // Apply writes the steps in order, stopping at the first failure.
 func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResult, error) {
 	const op = "apply"
-	callCtx, cancel, err := d.begin(ctx, op)
+	// The apply is paced (stepInterval), so its budget is the
+	// per-call timeout plus a second per step.
+	callCtx, cancel, err := d.beginTimeout(ctx, op, d.timeout+time.Duration(len(steps))*stepInterval)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +72,7 @@ func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResul
 		return nil, d.fail(ctx, callCtx, op, err)
 	}
 	var out []vnet.StepResult
-	for _, s := range steps {
+	for i, s := range steps {
 		if s.Device != d.id {
 			out = append(out, vnet.StepResult{Step: s, Err: fmt.Errorf("sonic device %s: the step is for %s", d.id, s.Device)})
 			break
@@ -70,6 +82,15 @@ func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResul
 			break
 		}
 		out = append(out, vnet.StepResult{Step: s, OK: true})
+		// Pace the writes (stepInterval): the switch's VLAN handling
+		// drops events that arrive too close together.
+		if i < len(steps)-1 {
+			select {
+			case <-callCtx.Done():
+				return out, callCtx.Err()
+			case <-time.After(stepInterval):
+			}
+		}
 	}
 	return out, nil
 }

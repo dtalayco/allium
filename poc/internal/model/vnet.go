@@ -42,6 +42,15 @@ type VirtualNetwork struct {
 	Taken   []InterfaceAddress `json:"taken,omitempty"`
 }
 
+// MinVLANID is the bottom of the VLAN range the controller allocates
+// from and accepts. SONiC's range is 1..4094, but VLAN 1 is the
+// bridge's default VLAN, and the lab image's vlanmgrd cannot manage
+// it cleanly: deleting Vlan1 always fails (bridge vlan del vid 1 is
+// not supported), and the failed delete jams every later VLAN event
+// until vlanmgrd restarts (doc/poc-notes/m4-vlan-check.md, the
+// addendum). Allocation starts at 2, and validation refuses 1.
+const MinVLANID = 2
+
 // MaxVLANID is the top of the VLAN range a switch can hold. SONiC
 // takes 1 through 4094; 0 is reserved as "allocate" in this model and
 // is not a legal VLAN ID on a switch.
@@ -86,8 +95,8 @@ func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topol
 	if len(vn.Members) == 0 {
 		return fmt.Errorf("virtual network %q has no members", vn.Name)
 	}
-	if vn.VLANID != 0 && (vn.VLANID < 1 || vn.VLANID > MaxVLANID) {
-		return fmt.Errorf("virtual network %q has VLAN ID %d, want 1..%d or 0 to allocate", vn.Name, vn.VLANID, MaxVLANID)
+	if vn.VLANID != 0 && (vn.VLANID < MinVLANID || vn.VLANID > MaxVLANID) {
+		return fmt.Errorf("virtual network %q has VLAN ID %d, want %d..%d or 0 to allocate", vn.Name, vn.VLANID, MinVLANID, MaxVLANID)
 	}
 	for _, m := range vn.Members {
 		if m.Device != vn.Device {
@@ -142,8 +151,9 @@ func isHost(d DeviceID, hosts []DeviceID) bool {
 }
 
 // AllocateVLANID returns the smallest VLAN ID on device that no
-// Virtual Network in set already holds there. VLAN IDs are unique per
-// Device, so another Device's VLAN does not block one here.
+// Virtual Network in set already holds there, starting at MinVLANID.
+// VLAN IDs are unique per Device, so another Device's VLAN does not
+// block one here.
 func AllocateVLANID(device DeviceID, set []VirtualNetwork) (int, error) {
 	used := map[int]bool{}
 	for _, o := range set {
@@ -151,10 +161,10 @@ func AllocateVLANID(device DeviceID, set []VirtualNetwork) (int, error) {
 			used[o.VLANID] = true
 		}
 	}
-	for id := 1; id <= MaxVLANID; id++ {
+	for id := MinVLANID; id <= MaxVLANID; id++ {
 		if !used[id] {
 			return id, nil
 		}
 	}
-	return 0, fmt.Errorf("no free VLAN ID on %s: 1..%d are all taken", device, MaxVLANID)
+	return 0, fmt.Errorf("no free VLAN ID on %s: %d..%d are all taken", device, MinVLANID, MaxVLANID)
 }

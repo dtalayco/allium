@@ -121,5 +121,35 @@ bare keys the CLI maintained had to be re-proven by hand on leaf1:
   key and the address keys puts the address back on the port
   (`10.1.1.1/24` returned to Ethernet8). The driver's restore-address
   writes both.
+* **VLAN 1 cannot be managed in this image.** It is the bridge's
+  default VLAN: deleting `VLAN|Vlan1` runs `bridge vlan del vid 1 dev
+  Bridge self`, which the kernel refuses (`Operation not supported`),
+  and the failed delete jams vlanmgrd's queue — every later VLAN and
+  member event is dropped until `supervisorctl restart vlanmgrd`. A
+  create with VLAN 1 also misbehaved: the VLAN and its gateway landed,
+  its members never propagated. The controller therefore allocates and
+  accepts VLAN IDs 2..4094 (`model.MinVLANID`).
 * APPL_DB holds no `VLAN_INTERFACE_TABLE` row in this image; the
   gateway's proof is the kernel (`ip addr show Vlan100`), as above.
+* **Deleting a member that was created seconds before throws.** The
+  image's vlanmgrd runs real bridge commands when a `VLAN_MEMBER` key
+  goes (`bridge vlan del vid … dev …`, `ip link set … nomaster`), and
+  in this container that fails with `RTNETLINK answers: Operation not
+  supported` when the kernel bridge has not settled — the exception
+  jams vlanmgrd's queue — every later VLAN and
+  member event is dropped until `supervisorctl restart vlanmgrd`. A
+  member deleted minutes after its create, once the bridge shows it,
+  deletes cleanly (CONFIG_DB, APPL_DB and the kernel bridge all
+  follow, no exception).
+* **A burst of writes loses the member events.** Writing the VLAN and
+  its members within the same second, the member events are dropped
+  silently — no APPL_DB row, no error: the member handler runs before
+  the VLAN is registered in vlanmgrd and skips it. Deleting such a
+  member then throws (the bridge never had it) and jams the queue.
+  The driver therefore paces its writes, one second apart
+  (`sonic.stepInterval`); at that pace the whole lifecycle — create,
+  propagation, delete, restore — is clean, proven on leaf1 both at
+  two seconds and at one. The M4 scenario paces too and is clean.
+  This is the same class of quirk as `config vlan del`: the image's
+  VLAN machinery is rough, and the driver must not depend on it being
+  graceful.

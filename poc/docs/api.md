@@ -532,7 +532,7 @@ A Virtual Network:
 |---|---|
 | `name` | Its unique name |
 | `device` | The one Device it lives on; every member is on it |
-| `vlan_id` | VLAN ID, 1..4094. `0` in a create asks for the smallest free one on the Device |
+| `vlan_id` | VLAN ID, 2..4094. `0` in a create asks for the smallest free one on the Device. VLAN 1 is the bridge's default and the lab image cannot manage it cleanly, so it is refused (`doc/poc-notes/m4-vlan-check.md`, the addendum) |
 | `members` | Host-facing Interfaces: no fabric Link, or a Link to a Host |
 | `gateway` | The VLAN interface's prefix, optional; it must sit inside 10.0.0.0/8, so the fabric routes to it without extra config |
 | `taken` | The addresses the create took from the member ports; the delete puts them back |

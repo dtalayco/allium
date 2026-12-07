@@ -155,8 +155,8 @@ func TestVNetCreatePreviewThenApplyThenDelete(t *testing.T) {
 	resp := postJSON(t, srv, "/api/v1/virtual-networks", blueCreate())
 	wantStatus(t, resp, http.StatusCreated)
 	created := decode[api.VNetCreateResponse](t, resp)
-	if created.VirtualNetwork.VLANID != 1 {
-		t.Errorf("stored VLAN ID = %d, want the allocated 1", created.VirtualNetwork.VLANID)
+	if created.VirtualNetwork.VLANID != model.MinVLANID {
+		t.Errorf("stored VLAN ID = %d, want the allocated %d", created.VirtualNetwork.VLANID, model.MinVLANID)
 	}
 	want := []vnet.StepKind{vnet.StepRemoveAddress, vnet.StepCreateVLAN, vnet.StepAddMember, vnet.StepAddGateway}
 	if kinds := stepKinds(created.Plan); !equalKinds(kinds, want) {
@@ -243,6 +243,7 @@ func TestVNetCreateValidation(t *testing.T) {
 		{"other device's member", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf2", "Ethernet8")}}, http.StatusBadRequest, "one Device"},
 		{"gateway outside 10/8", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}, Gateway: "192.168.1.1/24"}, http.StatusBadRequest, "outside 10.0.0.0/8"},
 		{"bad VLAN ID", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}, VLANID: 5000}, http.StatusBadRequest, "VLAN ID 5000"},
+		{"VLAN 1", createBlue{Name: "blue", Device: "leaf1", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}, VLANID: 1}, http.StatusBadRequest, "want 2..4094"},
 		{"unknown device", createBlue{Name: "blue", Device: "leaf9", Members: []model.InterfaceID{ifc("leaf1", "Ethernet8")}}, http.StatusServiceUnavailable, "no Driver"},
 	}
 	vn := newVNetNet(t)

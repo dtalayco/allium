@@ -171,6 +171,13 @@ func TestLabApplyVirtualNetwork(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 	}
 
+	// Let the kernel bridge settle before deleting: a member deleted
+	// before the bridge shows it throws in the image's vlanmgrd and
+	// jams member handling until it restarts (m4-vlan-check.md, the
+	// addendum). The driver's one-second pacing keeps the create
+	// clean; this is the extra safety on the delete side.
+	time.Sleep(3 * time.Second)
+
 	// Delete: the reverse plan lands, and the addresses — with the
 	// bare keys — come back.
 	results, err = d.Apply(ctx, vnet.DeletePlan(stored).Steps)
@@ -205,6 +212,27 @@ func TestLabApplyVirtualNetwork(t *testing.T) {
 		}
 		if !exists(t, rc, "INTERFACE|"+m.Name) {
 			t.Errorf("%s has no bare INTERFACE key back after the delete", m)
+		}
+	}
+
+	// The deletion propagates: the APPL_DB member rows go with the
+	// CONFIG_DB keys, and the kernel bridge follows.
+	for _, m := range members {
+		deadline = time.Now().Add(10 * time.Second)
+		for {
+			replies, err := rc.Do(ctx, 0, []string{"EXISTS", "VLAN_MEMBER_TABLE:Vlan100:" + m.Name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, _ := replies[0].(int64)
+			if n == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("%s is still in APPL_DB after the delete — the image's vlanmgrd may have jammed (m4-vlan-check.md, the addendum)", m)
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
 		}
 	}
 }

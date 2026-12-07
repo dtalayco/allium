@@ -89,17 +89,17 @@ func TestCreatePlanAllocates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.VLANID != 1 {
-		t.Fatalf("allocated VLAN %d, want 1 (nothing taken yet)", stored.VLANID)
+	if stored.VLANID != model.MinVLANID {
+		t.Fatalf("allocated VLAN %d, want %d (nothing taken yet)", stored.VLANID, model.MinVLANID)
 	}
-	if plan.Steps[2].Kind != StepCreateVLAN || plan.Steps[2].VLANID != 1 {
-		t.Fatalf("create step carries VLAN %d, want 1", plan.Steps[2].VLANID)
+	if plan.Steps[2].Kind != StepCreateVLAN || plan.Steps[2].VLANID != model.MinVLANID {
+		t.Fatalf("create step carries VLAN %d, want %d", plan.Steps[2].VLANID, model.MinVLANID)
 	}
-	// With VLAN 1 taken on leaf1, the next free is 2.
-	taken := []model.VirtualNetwork{{Name: "red", Device: "leaf1", VLANID: 1}}
+	// With VLAN 2 taken on leaf1, the next free is 3.
+	taken := []model.VirtualNetwork{{Name: "red", Device: "leaf1", VLANID: 2}}
 	stored2, _, err := CreatePlan(vn, taken, topo, current, nil)
-	if err != nil || stored2.VLANID != 2 {
-		t.Fatalf("with 1 taken: got %d, %v; want 2", stored2.VLANID, err)
+	if err != nil || stored2.VLANID != model.MinVLANID+1 {
+		t.Fatalf("with 2 taken: got %d, %v; want 3", stored2.VLANID, err)
 	}
 }
 
