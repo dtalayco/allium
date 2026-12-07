@@ -1,11 +1,11 @@
-# The VLAN reachability matrix — what routes, measured
+# The VLAN reachability matrix: what routes, measured
 
 Issue #59, after M4 merged. M4 proved one network carries traffic
 (`m4-virtual-networks.md`, `m4-api-lab-run.md`). This note measures
 what the rest of the lab does when Virtual Networks exist on
 host-facing interfaces. It is the reachability characterization #58
-designs against: #58 creates the VLAN interface on member hosts at
-apply.
+designs against. #58 will create the VLAN interface on member hosts
+at apply.
 
 `poc/lab/vn-matrix.sh` records every cell (`make vn-matrix`,
 controller running). Each cell is a ping the lab answered or refused.
@@ -25,14 +25,14 @@ the ports each scene leaf needs and says so when a leaf lacks them
 
 - *Scene A*, two VLANs at once, one per leaf. `matred` on leaf1:
   gateway 10.1.100.1/24, members host1 host2. `matblue` on leaf2:
-  gateway 10.2.100.1/24, members host3 host4. host5 (leaf3) and
-  host7 (leaf4) keep the lab addressing: not members, the routed
-  tests. One routed v6 cell rides along between the two
+  gateway 10.2.100.1/24, members host3 host4. The routed tests come
+  from the non-members: host5 (leaf3) and host7 (leaf4) keep the lab
+  addressing. One routed v6 cell rides along between the two
   lab-addressed hosts, and one member-over-v6 cell measures what the
   move costs a member (below).
 - *Scene B*, a one-member VLAN: `matwhite` on leaf1 (gateway
   10.1.200.1/24, member host1 only), so host2 stays outside the VLAN
-  on the VLAN's own switch. The same-switch routed cells.
+  on the VLAN's own switch: the same-switch routed cells.
 - *Scene C*, two one-member VLANs on one switch: `matpink` on leaf1
   Ethernet8 (gateway 10.1.100.1/24, host1) and `matgreen` on leaf1
   Ethernet12 (gateway 10.1.150.1/24, host2). The same-switch
@@ -107,8 +107,8 @@ member, and it is the one cell expected not to answer. The run's
 summary counts it, and the note records why.
 
 The non-members keep their lab addressing throughout, and the script
-asserts it. host5 on 10.3.1.2, host7 on 10.4.1.2, host2 on 10.1.2.2
-in scene B. Reach to a VLAN from a non-member is **routed traffic,
+asserts it: host5 keeps 10.3.1.2, host7 keeps 10.4.1.2, and host2
+keeps 10.1.2.2 in scene B. Reach to a VLAN from a non-member is **routed traffic,
 never membership**. That is the distinction `vn-traffic.sh` draws,
 now measured from two other leaves and from the VLAN's own switch.
 
@@ -152,9 +152,9 @@ leaf3, across the fabric, `show ip route 10.1.100.0/24` reads
 `Known via "bgp", distance 20`, and `show ip bgp 10.1.100.0/24`
 shows the entry with two paths. The advertisement carries the **VLAN
 interface's** connected subnet the same way it carries a router
-interface's, learned by every other leaf. host5 on leaf3 reaches a
-member on leaf1, and host7 on leaf4 reaches a member on leaf2, with
-no configuration beyond the network itself. This is the fact #58
+interface's, learned by every other leaf. From leaf3, host5 reaches a
+member on leaf1. From leaf4, host7 reaches a member on leaf2. Neither
+needed configuration beyond the network itself. This is the fact #58
 designs against: a host that merely **has an address** in the VLAN
 subnet is reachable from the whole lab.
 
@@ -164,11 +164,11 @@ host7's lab address, fd00:0:4:1::2) passes at 0%. The dump carries
 leaf3's `show ipv6 route fd00:0:4:1::/64` reading `Known via "bgp"`
 with two paths, and the matching `show bgp ipv6` entry: the v6 pool
 is advertised the way the v4 pool is (review round 2, F1). Then
-`member-no-v6` measures what the POC mechanism costs. host1, inside
+`member-no-v6` measures what the POC mechanism costs: host1, inside
 matred, pings the same v6 address and records a **measured 100%
-fail**. The flush that moves a host in takes its v6 with it, the
-ping's send errors count as transmitted packets, and nothing is
-delivered. The dump's host1 neighbor table shows the same from the
+fail**. The flush that moves a host in takes its v6 with it. The ping
+counts its send errors as transmitted packets. Nothing is delivered.
+The dump's host1 neighbor table shows the same from the
 other side: the member's lab v6 gateway sits `FAILED`, there being no
 v6 left to resolve from. Every member host has no v6 at all for the
 whole scene. No cell claims otherwise, and #58 has to decide whether
@@ -180,7 +180,7 @@ advertised by its own leaf, route to each other through the spines
 like any two routed subnets.
 
 **VLAN to VLAN on one switch (scene C).** host1 in matpink reaches
-host2 in matgreen at 0%. leaf1 routes between the two VLAN
+host2 in matgreen at 0%: leaf1 routes between the two VLAN
 interfaces' subnets exactly as it routes between any two connected
 subnets. So what keeps two VLANs apart on one switch? Not the fabric,
 and not the leaf. The VLANs are L2 domains, and a host in both would
@@ -189,7 +189,7 @@ host-side or policy property. The VLAN does not give it for free.
 
 **Same-switch routed cells (scene B).** host1, inside matwhite's
 VLAN (10.1.200.0/24), reaches host2's lab address (10.1.2.2) at 0%,
-and back. No spine is involved. leaf1 routes between its own VLAN
+and back. No spine is involved: leaf1 routes between its own VLAN
 interface's subnet and its router interface's connected subnet.
 Ethernet12 holds 10.1.2.1/24 while host1 sits in the VLAN, and the
 dump's leaf1 route keys for both subnets show them. A leaf routes
@@ -240,7 +240,7 @@ that stopped recording failures would turn the row red.
   leaf, so scene A puts one VLAN per leaf. Two one-member VLANs on
   one leaf are expressible, and scene C measures exactly that.
 - **A tagged host VLAN interface.** The owner's brief says "VLANs
-  configured on hosts"; this run reads that as the hosts' access
+  configured on hosts". This run reads that as the hosts' access
   ports plus host addressing, the mechanism the controller's write
   path has today. The write path adds members **untagged** only
   (`tagging_mode` is fixed in `applyStep`), so a host-side
@@ -249,7 +249,7 @@ that stopped recording failures would turn the row red.
   scoped to the untagged access-port mechanism. If #58 wants tagged
   host VLANs, the model and the driver need a tagging mode first
   (recorded in #58's design notes and the run's nextAsks).
-- **A host in two VLANs.** No cell attempts it; the model gives a
+- **A host in two VLANs.** No cell attempts it: the model gives a
   host one eth1 in the lab's wiring.
 
 ## What this means for #58
@@ -290,15 +290,16 @@ default that never measured anything. Every "0%" in the first runs
 was the fallback, and the control row's "100%" was too. The review
 caught it (round 1, F5). The column is now parsed from the ping's own
 output, the verdict comes from the parsed loss, and the table above is
-from a run with the fixed parser. Round 2 caught a v6 evidence claim
-the dump did not yet contain. The paragraph above now cites the v6
-route keys, routes and BGP entries the run captures (F1), and the
-silent fact that the flush takes a member's v6 with it, which
-`member-no-v6` now measures (F3). The link-local question the review
-raised was measured rather than assumed: the lab's eth1 holds no
-link-local at baseline, and bouncing the link to force one wipes the
-v6 and the routes. So the baseline check compares global addresses
-only, and the restore puts back exactly the lab's addressing (F4).
+from a run with the fixed parser. Round 2 caught two more. A v6
+evidence claim pointed at lines the dump did not contain: the run now
+captures the v6 route keys, routes and BGP entries, and the paragraph
+above cites them (F1). And the note was silent about the flush taking
+a member's v6 with it. `member-no-v6` now measures that cost (F3).
+The link-local question was measured rather than assumed. The lab's
+eth1 holds no link-local at baseline, and bouncing the link to force
+one wipes the v6 and the routes. So the baseline check compares global
+addresses only, and the restore puts back exactly the lab's addressing
+(F4).
 
 ## Running it
 

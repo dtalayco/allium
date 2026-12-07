@@ -216,3 +216,5 @@ ts	id	event	commit	hash	note	result
 2026-12-07T21:29:40Z	matrix-baseline	run	cbeef83	8935a6f9576c68d0	exit 0, 149.5 s	holds
 2026-12-07T21:32:10Z	matrix-failpath	run	cbeef83	99fff86625b33551	exit 0, 155.7 s	holds
 2026-12-07T21:40:02Z	matrix-failpath	mutate	cbeef83	99fff86625b33551	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/matrix-failpath.txt	killed 1 of 1
+2026-12-07T21:52:43Z	matrix-baseline	run	44a2ab1	8935a6f9576c68d0	exit 0, 150.5 s	holds
+2026-12-07T21:55:14Z	matrix-failpath	run	300d2be	99fff86625b33551	exit 0, 156.9 s	holds
