@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/dtalayco/allium/poc/internal/model"
+	"github.com/dtalayco/allium/poc/internal/redis"
 	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
@@ -95,11 +96,36 @@ func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResul
 	return out, nil
 }
 
+// write runs one write command and reports both kinds of failure:
+// the transport error Do returns, and an Error reply the server sent
+// back — the client does not fail a request on one (client.go's own
+// contract), so a write the server refused would otherwise count as
+// applied. A silent success is the one thing that must not break
+// (stage 5's property, internal/driver/sonic/applier_property_test.go).
+func (d *Driver) write(ctx context.Context, db int, cmd ...string) error {
+	replies, err := d.client.Do(ctx, db, cmd)
+	if err != nil {
+		return err
+	}
+	return replyError(replies)
+}
+
+// replyError reports a Redis Error reply, or nil.
+func replyError(replies []any) error {
+	if len(replies) == 0 {
+		return nil
+	}
+	if e, ok := replies[0].(redis.Error); ok {
+		return e
+	}
+	return nil
+}
+
 func (d *Driver) applyStep(ctx context.Context, s vnet.Step) error {
 	db := d.dbs.Config
 	switch s.Kind {
 	case vnet.StepRemoveAddress:
-		if _, err := d.client.Do(ctx, db, []string{"DEL", addressKey(s.Port, s.Prefix)}); err != nil {
+		if err := d.write(ctx, db, "DEL", addressKey(s.Port, s.Prefix)); err != nil {
 			return err
 		}
 		// The bare INTERFACE key makes the port a router port even
@@ -110,28 +136,31 @@ func (d *Driver) applyStep(ctx context.Context, s vnet.Step) error {
 		if err != nil {
 			return err
 		}
+		if e := replyError(replies); e != nil {
+			return e
+		}
 		if keysNonEmpty(replies) {
 			return nil
 		}
-		_, err = d.client.Do(ctx, db, []string{"DEL", portKey(s.Port)})
-		return err
+		return d.write(ctx, db, "DEL", portKey(s.Port))
 	case vnet.StepRestoreAddress:
 		// Symmetric with remove: the bare key comes back with the
 		// address (the addendum).
-		if _, err := d.client.Do(ctx, db, []string{"HSET", portKey(s.Port), "NULL", "NULL"}); err != nil {
+		if err := d.write(ctx, db, "HSET", portKey(s.Port), "NULL", "NULL"); err != nil {
 			return err
 		}
-		_, err := d.client.Do(ctx, db, []string{"HSET", addressKey(s.Port, s.Prefix), "NULL", "NULL"})
-		return err
+		return d.write(ctx, db, "HSET", addressKey(s.Port, s.Prefix), "NULL", "NULL")
 	case vnet.StepCreateVLAN:
-		_, err := d.client.Do(ctx, db, []string{"HSET", vlanKey(s.VLANID), "vlanid", strconv.Itoa(s.VLANID)})
-		return err
+		return d.write(ctx, db, "HSET", vlanKey(s.VLANID), "vlanid", strconv.Itoa(s.VLANID))
 	case vnet.StepAddMember:
 		// The guard, twice over: an address on the port, or the bare
 		// router-interface key, and a member written here half-applies.
 		exists, err := d.client.Do(ctx, db, []string{"EXISTS", portKey(s.Port)})
 		if err != nil {
 			return err
+		}
+		if e := replyError(exists); e != nil {
+			return e
 		}
 		if replyInt(exists) == 1 {
 			return fmt.Errorf("%s is still a router interface, a VLAN member on it would half-apply", s.Port)
@@ -140,34 +169,32 @@ func (d *Driver) applyStep(ctx context.Context, s vnet.Step) error {
 		if err != nil {
 			return err
 		}
+		if e := replyError(replies); e != nil {
+			return e
+		}
 		if keysNonEmpty(replies) {
 			return fmt.Errorf("%s still carries an address, a VLAN member on it would half-apply", s.Port)
 		}
-		_, err = d.client.Do(ctx, db, []string{"HSET", memberKey(s.VLANID, s.Port), "tagging_mode", "untagged"})
-		return err
+		return d.write(ctx, db, "HSET", memberKey(s.VLANID, s.Port), "tagging_mode", "untagged")
 	case vnet.StepRemoveMember:
-		_, err := d.client.Do(ctx, db, []string{"DEL", memberKey(s.VLANID, s.Port)})
-		return err
+		return d.write(ctx, db, "DEL", memberKey(s.VLANID, s.Port))
 	case vnet.StepAddGateway:
 		// The bare key is what configures the gateway; the prefixed
 		// key alone never lands (the addendum).
-		if _, err := d.client.Do(ctx, db, []string{"HSET", gatewayBareKey(s.VLANID), "NULL", "NULL"}); err != nil {
+		if err := d.write(ctx, db, "HSET", gatewayBareKey(s.VLANID), "NULL", "NULL"); err != nil {
 			return err
 		}
-		_, err := d.client.Do(ctx, db, []string{"HSET", gatewayKey(s.VLANID, s.Prefix), "NULL", "NULL"})
-		return err
+		return d.write(ctx, db, "HSET", gatewayKey(s.VLANID, s.Prefix), "NULL", "NULL")
 	case vnet.StepRemoveGateway:
-		if _, err := d.client.Do(ctx, db, []string{"DEL", gatewayKey(s.VLANID, s.Prefix)}); err != nil {
+		if err := d.write(ctx, db, "DEL", gatewayKey(s.VLANID, s.Prefix)); err != nil {
 			return err
 		}
-		_, err := d.client.Do(ctx, db, []string{"DEL", gatewayBareKey(s.VLANID)})
-		return err
+		return d.write(ctx, db, "DEL", gatewayBareKey(s.VLANID))
 	case vnet.StepDeleteVLAN:
 		// Not "config vlan del": that command crashes in this image
 		// after deleting the key (m4-vlan-check.md, question 4). The
 		// key goes directly.
-		_, err := d.client.Do(ctx, db, []string{"DEL", vlanKey(s.VLANID)})
-		return err
+		return d.write(ctx, db, "DEL", vlanKey(s.VLANID))
 	default:
 		return fmt.Errorf("unknown step %q", s.Kind)
 	}
