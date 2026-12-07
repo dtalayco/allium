@@ -1,0 +1,71 @@
+# made by 100x verify mutate
+# command: cd poc && SONIC_LAB=~/work/sonic-lab ./lab/vn-matrix.sh
+# defect: poc/lab/vn-matrix.sh:179 edit: scene_down matred "$tmp/allium-vn-matrix.red.hosts" scene_down matblue... becomes # The teardown's promise is the run's exit code
+# exit: 1
+# digest: d32421da061f79c6
+FAIL  matrix-baseline. a planted defect made the check fail at poc/lab/vn-matrix.sh:179: edit: scene_down matred "$tmp/allium-vn-matrix.red.hosts" scene_down matblue... becomes # The teardown's promise is the run's exit code (exit 1)
+== controller on :8080
+== pre-cleaning leaf1 and leaf2's VLAN state
+== scene A: two VLANs at once, one per leaf
+== create matred on leaf1 (gateway 10.1.100.1/24, VLAN allocated)
+== apply matred (paced, one second per step)
+  status: applied - 8 steps ok
+== readdress the member hosts of matred
+  host1 eth1 10.1.100.2/24 via 10.1.100.1
+  host2 eth1 10.1.100.3/24 via 10.1.100.1
+==   host1 eth1 10.1.100.2
+==   host2 eth1 10.1.100.3
+== create matblue on leaf2 (gateway 10.2.100.1/24, VLAN allocated)
+== apply matblue (paced, one second per step)
+  status: applied - 8 steps ok
+== readdress the member hosts of matblue
+  host3 eth1 10.2.100.2/24 via 10.2.100.1
+  host4 eth1 10.2.100.3/24 via 10.2.100.1
+==   host3 eth1 10.2.100.2
+==   host4 eth1 10.2.100.3
+== the matrix, scene A
+  CELL                 FROM     TO               RESULT LOSS
+  inside-red-fwd       host1    10.1.100.3       pass   0%
+  inside-red-rev       host2    10.1.100.2       pass   0%
+  inside-blue-fwd      host3    10.2.100.3       pass   0%
+  inside-blue-rev      host4    10.2.100.2       pass   0%
+  to-gw-red            host1    10.1.100.1       pass   0%
+  to-gw-blue           host3    10.2.100.1       pass   0%
+  routed-member-red    host5    10.1.100.3       pass   0%
+  routed-member-blue   host7    10.2.100.3       pass   0%
+  routed-gw-red        host5    10.1.100.1       pass   0%
+  routed-gw-blue       host7    10.2.100.1       pass   0%
+  vlan-to-vlan         host1    10.2.100.3       pass   0%
+== host5 keeps its lab addressing (10.3.1.2): not a member
+== host7 keeps its lab addressing (10.4.1.2): not a member
+== scene A down before scene B (leaf1's ports serve one scene)
+restored
+restored
+== scene B: a one-member VLAN, host2 stays outside it
+== create matwhite on leaf1 (gateway 10.1.200.1/24, VLAN allocated)
+== apply matwhite (paced, one second per step)
+  status: applied - 5 steps ok
+== readdress the member hosts of matwhite
+  host1 eth1 10.1.200.2/24 via 10.1.200.1
+==   host1 eth1 10.1.200.2
+== host2 keeps its lab addressing (10.1.2.2): not a member
+== the matrix, scene B
+  CELL                 FROM     TO               RESULT LOSS
+  same-sw-to-lab       host1    10.1.2.2         pass   0%
+  same-sw-lab-to-member host2    10.1.200.2       pass   0%
+  to-gw-white          host1    10.1.200.1       pass   0%
+  routed-member-white  host5    10.1.200.2       pass   0%
+== 15 cells measured, 0 failed — a failure is data for the note, not a stopped run
+  leaf1 CONFIG_DB still holds: VLAN_INTERFACE|Vlan2|10.1.200.1/24
+VLAN_INTERFACE|Vlan2
+VLAN|Vlan2
+VLAN_MEMBER|Vlan2|Ethernet8
+  baseline verified: no VLAN keys, host1 -> host2 answers
+== FAIL: the run could not verify the lab back at baseline
+WARN: the baseline did not verify — see the recovery steps in the README
+  leaf1 CONFIG_DB still holds: VLAN_INTERFACE|Vlan2|10.1.200.1/24
+VLAN_INTERFACE|Vlan2
+VLAN|Vlan2
+VLAN_MEMBER|Vlan2|Ethernet8
+  baseline verified: no VLAN keys, host1 -> host2 answers
+WARN: the baseline did not verify — see the recovery steps in the README

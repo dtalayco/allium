@@ -192,3 +192,10 @@ ts	id	event	commit	hash	note	result
 2026-12-07T07:01:50Z	heat-invariant	sync	d649577	d5e432dcd18f109d	Read the change: review round 2's F3/F4 fixes reworked fabricLayout's fan, sub-row pitch and leaf stagger (1181a6b) and the fit's pad (app.js); the heat computation and color derivation these rows cover are untouched. Re-ran through verify run: green.	holds
 2026-12-07T07:01:50Z	heat-liveness	sync	d649577	d5e432dcd18f109d	Read the change: review round 2's F3/F4 fixes reworked fabricLayout's fan, sub-row pitch and leaf stagger (1181a6b) and the fit's pad (app.js); the heat computation and color derivation these rows cover are untouched. Re-ran through verify run: green.	holds
 2026-12-07T07:01:51Z	wire-heat	sync	d649577	d5e432dcd18f109d	Read the change: review round 2's F3/F4 fixes reworked fabricLayout (1181a6b); attachmentHeat's computation is untouched. Re-ran through verify run: green.	holds
+2026-12-07T19:58:32Z	matrix-baseline	add	9325b78	983dea67af9e73bf	A full matrix run exits 0 only when the scene ran and the lab verifies back at baseline: no VLAN keys in CONFIG_DB on either scene leaf, and the baseline ping host1 to host2 answers. A failing cell is recorded as data and the run still restores.	unchecked
+2026-12-07T19:58:32Z	matrix-failpath	add	9325b78	e3d1cbbe90a93842	Under a cell that gets no answer, the run still completes: --control aims a cell at an address nothing routes to, the FAIL is recorded, and the run restores the lab and exits 0 exactly as a passing run does.	unchecked
+2026-12-07T19:58:32Z	matrix-baseline	run	9325b78	983dea67af9e73bf	exit 0, 110 s	holds
+2026-12-07T20:00:27Z	matrix-baseline	run	9325b78	983dea67af9e73bf	exit 0, 110 s	holds
+2026-12-07T20:02:17Z	matrix-failpath	run	9325b78	e3d1cbbe90a93842	exit 0, 125.3 s	holds
+2026-12-07T20:08:03Z	matrix-baseline	mutate	9325b78	983dea67af9e73bf	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/matrix-baseline.txt	killed 1 of 1
+2026-12-07T20:12:37Z	matrix-failpath	mutate	9325b78	e3d1cbbe90a93842	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/matrix-failpath.txt	killed 1 of 1
