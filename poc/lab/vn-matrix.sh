@@ -1,31 +1,45 @@
 #!/usr/bin/env bash
 # The reachability matrix (issue #59) against the live lab: what
-# actually routes when a Virtual Network exists on host-facing
+# actually routes when Virtual Networks exist on host-facing
 # interfaces. The controller must be running (make controller-up):
 # this drives the API the way an operator does — create, apply —
 # readdresses the member hosts with vn-readdress.sh, and measures
 # every cell of the ping matrix, recording what each ping returned
-# instead of assuming it.
+# instead of assuming it. A cell that fails is data for the note
+# (doc/poc-notes/m4-vlan-matrix.md), never a stopped run.
 #
-# The scene (the core slice; the full matrix grows from here):
+# Two scenes, because the lab's leaves have exactly two host-facing
+# ports and the cells need more than one VLAN at a time in some
+# places:
 #
-#   matred on leaf1, gateway 10.1.100.1/24 — a controller-created
-#   Virtual Network with both of leaf1's host-facing ports as
-#   members. host1 and host2 move into the network (the readdress
-#   pattern until #58 gives the controller the hosts). host5 stays
-#   on leaf3 with the lab addressing: not a member, the routed test.
+#   scene A — two VLANs at once, one per leaf:
+#     matred  on leaf1, gateway 10.1.100.1/24, members host1 host2
+#     matblue on leaf2, gateway 10.2.100.1/24, members host3 host4
+#     host5 (leaf3) and host7 (leaf4) keep the lab addressing: not
+#     members, the routed tests. Cells: inside each VLAN both ways,
+#     each gateway, routed member and gateway from another leaf, and
+#     VLAN-to-VLAN across the fabric.
 #
-# The cells (core): inside the VLAN both ways, host to the VLAN's
-# gateway, and the routed cells — host5 to a member and to the
-# gateway — the ones m4-vlan-check.md question 2 predicts and this
-# run measures. A cell that fails is recorded and explained by the
-# note (doc/poc-notes/m4-vlan-matrix.md), never dropped.
+#   scene B — a one-member VLAN, so a host stays outside it:
+#     matwhite on leaf1, gateway 10.1.200.1/24, member host1 only.
+#     host2 keeps the lab addressing on leaf1's other port. Cells:
+#     member-to-lab and lab-to-member on the same switch (the switch
+#     routes between its connected subnets), the gateway, and the
+#     routed member from another leaf.
 #
-# The lab goes back no matter what: hosts out (their own state file),
-# the network deleted and its plan applied, and the teardown verified
-# — no VLAN keys in CONFIG_DB and the baseline ping answering. A run
-# starts from a pre-cleaned scene, so a failed previous run cannot
-# poison the next one (the lab-test.sh pattern).
+# The hosts move with vn-readdress.sh (the pattern until #58 gives
+# the controller the hosts); each scene records its own state file,
+# so a scene's teardown restores exactly its hosts. The lab goes
+# back no matter what: hosts out, networks deleted and applied, and
+# the teardown verified — no VLAN keys in CONFIG_DB and the baseline
+# ping answering. Every run starts from a pre-cleaned scene, so a
+# failed previous run cannot poison the next one (the lab-test.sh
+# pattern).
+#
+# What the API cannot express, the note records instead of forcing:
+# a VLAN carries one gateway prefix and the intent keeps gateways
+# inside 10.0.0.0/8, so an IPv6 VLAN interface does not exist in
+# this model — the v6 cells are named, not pinged.
 #
 # Environment: as for topo-up.sh, plus ALLIUM_API_PORT for the API.
 set -euo pipefail
@@ -36,51 +50,24 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 api_port=${ALLIUM_API_PORT:-8080}
 base="http://127.0.0.1:$api_port/api/v1"
+tmp=${TMPDIR:-/tmp}
 
-vn=matred
-sw=leaf1
-gw=10.1.100.1/24
-gwip=${gw%%/*}
-hosts_state=${TMPDIR:-/tmp}/allium-vn-matrix.hosts
-
-# The cells, as data: label, source host, target, and what the cell
-# is for. The note (doc/poc-notes/m4-vlan-matrix.md) explains each.
-CELLS=(
-	"inside-vlan-fwd|host1|MEMBER2|host1 reaches host2 over the VLAN (L2, inside the network)"
-	"inside-vlan-rev|host2|MEMBER1|host2 reaches host1 back (the VLAN is symmetric)"
-	"to-gateway|host1|$gwip|host1 reaches the VLAN interface (the gateway answers)"
-	"routed-member|host5|MEMBER2|host5 (leaf3, lab addressing) reaches a member as routed traffic — the advertisement's promise"
-	"routed-gateway|host5|$gwip|host5 reaches the gateway across the fabric"
-)
-
-fail() { echo "FAIL: $*" >&2; cleanup || true; exit 1; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 
 curl_json() { curl -sf "$base/$1"; }
 
-# cleanup restores the lab: hosts out (their own state file), the
-# network deleted and applied, and the baseline verified — whatever
-# happened above.
-cleanup() {
-	"$here/vn-readdress.sh" out "$hosts_state" || echo "WARN: restore hosts failed" >&2
-	if curl -sf "$base/virtual-networks/$vn" >/dev/null 2>&1; then
-		curl -sf -X DELETE "$base/virtual-networks/$vn" >/dev/null || true
-		curl -sf -X POST "$base/virtual-networks/$vn/apply" >/dev/null || true
-	fi
-	verify_baseline || echo "WARN: the baseline did not verify — see the recovery steps in the README" >&2
-}
-trap cleanup EXIT
+# --- the lab's own state ------------------------------------------------
 
 # verify_baseline checks the lab is the lab again, independent of the
-# script's own reporting: no VLAN keys in CONFIG_DB on the scene's
-# switch, and the baseline ping answering.
+# script's own reporting: no VLAN keys in CONFIG_DB on either scene
+# leaf, and the baseline ping answering.
 verify_baseline() {
-	local ok=0
-	local vlans
-	vlans=$(docker exec "sonic-$sw" sonic-db-cli CONFIG_DB keys "VLAN*" 2>/dev/null || true)
-	[ -z "$vlans" ] || { echo "  CONFIG_DB still holds: $vlans" >&2; ok=1; }
-	# The baseline: host1 (10.1.1.2) reaches host2 (10.1.2.2) on the
-	# lab addressing.
+	local ok=0 vlans
+	for sw in leaf1 leaf2; do
+		vlans=$(docker exec "sonic-$sw" sonic-db-cli CONFIG_DB keys "VLAN*" 2>/dev/null || true)
+		[ -z "$vlans" ] || { echo "  $sw CONFIG_DB still holds: $vlans" >&2; ok=1; }
+	done
 	if docker exec host1 ping -c 2 -W 2 10.1.2.2 >/dev/null 2>&1; then
 		echo "  baseline verified: no VLAN keys, host1 -> host2 answers"
 	else
@@ -90,134 +77,219 @@ verify_baseline() {
 	return $ok
 }
 
-# pre_clean resets the scene's switch before the run: a failed
-# previous run must not poison this one. The image's vlanmgrd jams on
-# deletes of never-landed state, so the VLAN keys go first and the
-# daemon restarts after (the lab-test.sh pattern).
+# pre_clean resets the scene leaves before the run: a failed previous
+# run must not poison this one. The image's vlanmgrd jams on deletes
+# of never-landed state, so the VLAN keys go first and the daemon
+# restarts after (the lab-test.sh pattern).
 pre_clean() {
-	docker exec "sonic-$sw" sh -c 'sonic-db-cli CONFIG_DB keys "VLAN*" | xargs -r sonic-db-cli CONFIG_DB del' >/dev/null 2>&1 || true
-	docker exec "sonic-$sw" sh -c 'sonic-db-cli APPL_DB keys "VLAN*" | xargs -r sonic-db-cli APPL_DB del' >/dev/null 2>&1 || true
-	docker exec "sonic-$sw" supervisorctl restart vlanmgrd >/dev/null 2>&1 || true
+	for sw in leaf1 leaf2; do
+		docker exec "sonic-$sw" sh -c 'sonic-db-cli CONFIG_DB keys "VLAN*" | xargs -r sonic-db-cli CONFIG_DB del' >/dev/null 2>&1 || true
+		docker exec "sonic-$sw" sh -c 'sonic-db-cli APPL_DB keys "VLAN*" | xargs -r sonic-db-cli APPL_DB del' >/dev/null 2>&1 || true
+		docker exec "sonic-$sw" supervisorctl restart vlanmgrd >/dev/null 2>&1 || true
+	done
 	sleep 5
 }
 
-# ping_cell <from> <to>: five packets once, and if none answer, one
-# retry after the ARP and the bridge settle. Prints the loss
-# percentage the last attempt returned; the exit status says whether
-# anything answered at all.
-ping_cell() {
-	local from=$1 to=$2 attempt loss
-	for attempt in 1 2; do
-		local out
-		if out=$(docker exec "$from" ping -c 5 -W 2 "$to" 2>&1); then
-			loss=$(echo "$out" | sed -n 's/.*=\{0,1\}\([0-9]\+\)% packet loss.*/\1/p')
-			echo "${loss:-0}"
-			return 0
-		fi
-		# No reply at all: settle once, then measure the retry.
-		if [ "$attempt" = 1 ]; then
-			sleep 3
-			continue
-		fi
-		loss=$(echo "$out" | sed -n 's/.*=\{0,1\}\([0-9]\+\)% packet loss.*/\1/p')
-		echo "${loss:-100}"
-		return 1
-	done
-}
+# --- the scene -----------------------------------------------------------
 
-say "controller on :$api_port"
-curl_json "virtual-networks" >/dev/null || fail "controller not reachable (make controller-up)"
-
-# A failed previous run may have left the network; remove it first.
-if curl -sf "$base/virtual-networks/$vn" >/dev/null 2>&1; then
-	say "removing the leftover $vn"
-	curl -sf -X DELETE "$base/virtual-networks/$vn" >/dev/null
-	curl -sf -X POST "$base/virtual-networks/$vn/apply" >/dev/null
-fi
-
-say "pre-cleaning $sw's VLAN state"
-pre_clean
-
-# The members: the leaf's host-facing ports, from the API's own
-# attachments (Intent, the one source of truth for who is wired where).
-members=$(curl_json "attachments" | python3 -c '
+# scene_up <vn> <switch> <gateway> <state file> [members JSON]:
+# create the network through the API, apply it, and move the hosts
+# in. The members default to the leaf's host-facing ports (the one
+# source of truth for who is wired where); scene B passes one port
+# so a host stays outside the VLAN. Sets member_addrs (read from the
+# hosts themselves).
+scene_up() {
+	local vn=$1 sw=$2 gw=$3 state=$4 members=${5:-}
+	if [ -z "$members" ]; then
+		members=$(curl_json "attachments" | python3 -c '
 import json, sys
 sw = sys.argv[1]
 ms = [a["via"] for a in json.load(sys.stdin)["attachments"] if a["via"]["device"] == sw]
 print(json.dumps(ms))' "$sw")
-[ "$members" != "[]" ] || fail "no host-facing ports on $sw"
-
-say "create $vn on $sw (gateway $gw, VLAN allocated)"
-curl -sf -X POST "$base/virtual-networks" \
-	-H "content-type: application/json" \
-	-d "{\"name\":\"$vn\",\"device\":\"$sw\",\"members\":$members,\"gateway\":\"$gw\",\"vlan_id\":0}" >/dev/null ||
-	fail "create refused"
-
-say "apply (paced, one second per step)"
-curl -sf -X POST "$base/virtual-networks/$vn/apply" |
-	python3 -c '
+	fi
+	[ "$members" != "[]" ] || fail "no host-facing ports on $sw"
+	# A leftover from a failed run: remove it so the create is a
+	# create and not a 409.
+	if curl -sf "$base/virtual-networks/$vn" >/dev/null 2>&1; then
+		say "removing the leftover $vn"
+		curl -sf -X DELETE "$base/virtual-networks/$vn" >/dev/null
+		curl -sf -X POST "$base/virtual-networks/$vn/apply" >/dev/null
+	fi
+	say "create $vn on $sw (gateway $gw, VLAN allocated)"
+	curl -sf -X POST "$base/virtual-networks" \
+		-H "content-type: application/json" \
+		-d "{\"name\":\"$vn\",\"device\":\"$sw\",\"members\":$members,\"gateway\":\"$gw\",\"vlan_id\":0}" >/dev/null ||
+		fail "create $vn refused"
+	say "apply $vn (paced, one second per step)"
+	curl -sf -X POST "$base/virtual-networks/$vn/apply" |
+		python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 bad = [r for r in d["results"] if not r["ok"]]
 if bad:
     sys.exit("steps failed: " + str([(r["step"]["kind"], r.get("error")) for r in bad]))
 print("  status:", d.get("status"), "-", len(d["results"]), "steps ok")' ||
-	fail "apply did not land whole"
-
-say "readdress the member hosts into the network"
-"$here/vn-readdress.sh" in "$gw" "$sw" "$hosts_state"
-
-# The member addresses, read from the hosts themselves.
-hosts=($(cut -d" " -f1 <"$hosts_state"))
-member_addrs=()
-for h in "${hosts[@]}"; do
-	a=$(docker exec "$h" ip -4 -o addr show dev eth1 | awk "{print \$4}" | cut -d/ -f1)
-	member_addrs+=("$a")
-	say "  $h eth1 $a"
-done
-[ "${#member_addrs[@]}" -ge 2 ] || fail "expected two member hosts on $sw"
-
-# The target resolution: MEMBER1/MEMBER2 stand for the first and
-# second member host's address in the network.
-resolve() {
-	case $1 in
-	MEMBER1) echo "${member_addrs[0]}" ;;
-	MEMBER2) echo "${member_addrs[1]}" ;;
-	*) echo "$1" ;;
-	esac
+		fail "apply $vn did not land whole"
+	say "readdress the member hosts of $vn"
+	# Only the members' ports move: scene B's VLAN has one member on
+	# a two-host leaf, and the other host stays on the lab addressing.
+	local ports
+	ports=$(python3 -c 'import json,sys
+for m in json.loads(sys.argv[1]):
+    print(m["name"])' "$members")
+	# shellcheck disable=SC2086  # the port list is words by design
+	"$here/vn-readdress.sh" in "$gw" "$sw" "$state" $ports
+	member_addrs=()
+	local h a
+	while read -r h; do
+		[ -n "$h" ] || continue
+		a=$(docker exec "$h" ip -4 -o addr show dev eth1 | awk "{print \$4}" | cut -d/ -f1)
+		member_addrs+=("$a")
+		say "  $h eth1 $a"
+	done <"$state"
+	[ "${#member_addrs[@]}" -ge 1 ] || fail "no member hosts for $vn"
 }
 
-say "the matrix (five packets per cell, one settle retry; the note explains each cell)"
-printf '  %-18s %-8s %-16s %-8s %s\n' CELL FROM TO RESULT LOSS
+# scene_down <vn> <state file>: hosts out, the network deleted and
+# applied. Cleanup runs even when a cell fails.
+scene_down() {
+	local vn=$1 state=$2
+	"$here/vn-readdress.sh" out "$state" || echo "WARN: restore hosts of $vn failed" >&2
+	if curl -sf "$base/virtual-networks/$vn" >/dev/null 2>&1; then
+		curl -sf -X DELETE "$base/virtual-networks/$vn" >/dev/null || true
+		curl -sf -X POST "$base/virtual-networks/$vn/apply" >/dev/null || true
+	fi
+}
+
+cleanup_all() {
+	scene_down matred "$tmp/allium-vn-matrix.red.hosts"
+	scene_down matblue "$tmp/allium-vn-matrix.blue.hosts"
+	scene_down matwhite "$tmp/allium-vn-matrix.white.hosts"
+	# The teardown's promise is the run's exit code: the lab is the
+	# lab again, verified independent of the script's own reporting.
+	verify_baseline || { echo "WARN: the baseline did not verify — see the recovery steps in the README" >&2; return 1; }
+}
+trap 'cleanup_all || true' EXIT
+
+# --- the measurement -----------------------------------------------------
+
+# ping_cell <from> <to>: five packets once, and if none answer, one
+# retry after the ARP and the bridge settle. Prints the loss
+# percentage the last attempt returned; the exit status says whether
+# anything answered at all.
+ping_cell() {
+	local from=$1 to=$2 attempt out loss
+	for attempt in 1 2; do
+		if out=$(docker exec "$from" ping -c 5 -W 2 "$to" 2>&1); then
+			loss=$(echo "$out" | sed -n 's/.*\([0-9]\+\)% packet loss.*/\1/p')
+			echo "${loss:-0}"
+			return 0
+		fi
+		if [ "$attempt" = 1 ]; then
+			sleep 3
+			continue
+		fi
+		loss=$(echo "$out" | sed -n 's/.*\([0-9]\+\)% packet loss.*/\1/p')
+		echo "${loss:-100}"
+		return 1
+	done
+}
+
 measured=0
 failures=0
-for entry in "${CELLS[@]}"; do
-	IFS='|' read -r label from to_ why <<<"$entry"
-	to=$(resolve "$to_")
-	# A failed cell is data for the note, not a stopped run: the
-	# verdict and the loss come from the same measurement.
-	if loss_out=$(ping_cell "$from" "$to"); then
+
+# cell <label> <from> <to> — one row of the matrix, measured and
+# printed. A failure is recorded and the run goes on: the note
+# explains every row.
+cell() {
+	local label=$1 from=$2 to=$3 loss status
+	if loss=$(ping_cell "$from" "$to"); then
 		status=pass
 	else
 		status=fail
 		failures=$((failures + 1))
 	fi
 	measured=$((measured + 1))
-	printf '  %-18s %-8s %-16s %-8s %s%%\n' "$label" "$from" "$to" "$status" "$loss_out"
-done
+	printf '  %-20s %-8s %-16s %-6s %s%%\n' "$label" "$from" "$to" "$status" "$loss"
+}
+
+header() { printf '  %-20s %-8s %-16s %-6s %s\n' CELL FROM TO RESULT LOSS; }
+
+# keeps_lab_addressing <host>: the host never joined a VLAN, so its
+# interface still holds the lab's addressing for it.
+keeps_lab_addressing() {
+	local h=$1 lab live
+	lab=$(awk -v h="$h" '$1 == h && $2 == "eth1" && $3 ~ /^[0-9.]+\// {print $3; exit}' "$lab_dir/addressing.txt" | cut -d/ -f1)
+	live=$(docker exec "$h" ip -4 -o addr show dev eth1 | awk "{print \$4}" | cut -d/ -f1)
+	[ "$lab" = "$live" ] || fail "$h is on $live, the lab addressing says $lab"
+	say "$h keeps its lab addressing ($lab): not a member"
+}
+
+# --- the run -------------------------------------------------------------
+
+say "controller on :$api_port"
+curl_json "virtual-networks" >/dev/null || fail "controller not reachable (make controller-up)"
+
+say "pre-cleaning leaf1 and leaf2's VLAN state"
+pre_clean
+
+say "scene A: two VLANs at once, one per leaf"
+scene_up matred leaf1 10.1.100.1/24 "$tmp/allium-vn-matrix.red.hosts"
+red1=${member_addrs[0]}
+red2=${member_addrs[1]}
+scene_up matblue leaf2 10.2.100.1/24 "$tmp/allium-vn-matrix.blue.hosts"
+blue1=${member_addrs[0]}
+blue2=${member_addrs[1]}
+
+say "the matrix, scene A"
+header
+cell inside-red-fwd host1 "$red2"
+cell inside-red-rev host2 "$red1"
+cell inside-blue-fwd host3 "$blue2"
+cell inside-blue-rev host4 "$blue1"
+cell to-gw-red host1 10.1.100.1
+cell to-gw-blue host3 10.2.100.1
+cell routed-member-red host5 "$red2"
+cell routed-member-blue host7 "$blue2"
+cell routed-gw-red host5 10.1.100.1
+cell routed-gw-blue host7 10.2.100.1
+cell vlan-to-vlan host1 "$blue2"
+keeps_lab_addressing host5
+keeps_lab_addressing host7
+
+say "scene A down before scene B (leaf1's ports serve one scene)"
+scene_down matred "$tmp/allium-vn-matrix.red.hosts"
+scene_down matblue "$tmp/allium-vn-matrix.blue.hosts"
+
+# Scene B needs leaf1's second port back on the lab addressing
+# before it creates its one-member VLAN: matred's teardown restored
+# it, and the create takes only Ethernet8 this time so host2 stays
+# outside the VLAN on leaf1's own switch.
+say "scene B: a one-member VLAN, host2 stays outside it"
+scene_up matwhite leaf1 10.1.200.1/24 "$tmp/allium-vn-matrix.white.hosts" \
+	'[{"device":"leaf1","name":"Ethernet8"}]'
+white1=${member_addrs[0]}
+keeps_lab_addressing host2
+
+say "the matrix, scene B"
+header
+cell same-sw-to-lab host1 10.1.2.2
+cell same-sw-lab-to-member host2 "$white1"
+cell to-gw-white host1 10.1.200.1
+cell routed-member-white host5 "$white1"
 
 say "$measured cells measured, $failures failed — a failure is data for the note, not a stopped run"
 
-# The non-member keeps its lab addressing: host5 never joined.
-other=host5
-lab_addr=$(awk -v h="$other" '$1 == h && $2 == "eth1" && $3 ~ /^[0-9.]+\// {print $3; exit}' "$lab_dir/addressing.txt" | cut -d/ -f1)
-live_addr=$(docker exec "$other" ip -4 -o addr show dev eth1 | awk "{print \$4}" | cut -d/ -f1)
-[ "$lab_addr" = "$live_addr" ] ||
-	fail "$other is on the lab addressing it should not have left ($live_addr, want $lab_addr)"
-say "$other keeps its lab addressing ($lab_addr): not a member of $vn"
+status=0
+cleanup_all || status=1
+
+if [ "$status" != 0 ]; then
+	say "FAIL: the run could not verify the lab back at baseline"
+	exit 1
+fi
 
 if [ "$failures" = 0 ]; then
-	say "PASS: the matrix ran and every cell answered"
+	say "PASS: the matrix ran, every cell answered, and the lab is verified at baseline"
 else
 	say "MEASURED: the matrix ran; $failures cell(s) did not answer — the note records why"
 fi
