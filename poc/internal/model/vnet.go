@@ -1,0 +1,117 @@
+package model
+
+// VirtualNetwork is M4's Intended State: a VLAN-backed network on one
+// Device, the POC's first write path. It is data — the controller
+// computes a plan from it, shows the plan, and only then writes to the
+// switch (issue #44). VLAN membership is a local property in
+// doc/model/composition.md's terms: everything here lives on one
+// Device, and spanning leaves would make it a link contract (M6).
+
+import (
+	"errors"
+	"fmt"
+	"net"
+)
+
+// VirtualNetwork names a VLAN on one Device. VLANID 0 means "not
+// allocated yet": the caller asks AllocateVLANID and stores the
+// result. Members are host-facing Interfaces (they carry no fabric
+// Link), all on Device. Gateway is the VLAN interface's prefix,
+// optional; the lab's scenario gives 10.1.100.1/24.
+type VirtualNetwork struct {
+	Name    string        `json:"name"`
+	Device  DeviceID      `json:"device"`
+	VLANID  int           `json:"vlan_id"`
+	Members []InterfaceID `json:"members"`
+	Gateway *net.IPNet    `json:"gateway,omitempty"`
+}
+
+// MaxVLANID is the top of the VLAN range a switch can hold. SONiC
+// takes 1 through 4094; 0 is reserved as "allocate" in this model and
+// is not a legal VLAN ID on a switch.
+const MaxVLANID = 4094
+
+// ten is the pool the lab advertises: a Virtual Network's gateway must
+// sit inside it, so the fabric routes to it without extra config
+// (doc/poc-notes/m4-vlan-check.md, question 2).
+var ten = &net.IPNet{IP: net.IPv4(10, 0, 0, 0), Mask: net.CIDRMask(8, 32)}
+
+// subnetsOverlap reports whether two prefixes share any address.
+// net.IPNet has no Overlaps method; a non-empty intersection always
+// puts one prefix's network address inside the other.
+func subnetsOverlap(a, b *net.IPNet) bool {
+	return a.Contains(b.IP) || b.Contains(a.IP)
+}
+
+// ValidateVirtualNetwork reports why vn cannot be Intended State.
+// The set is every other Virtual Network the controller holds, the
+// topology is the Intended topology (members must exist there and
+// carry no fabric Link — a host-facing port), and taken is every
+// subnet already in use on the fabric (switch-port addresses and
+// other gateways): a gateway that overlaps one is not allocatable.
+func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topology, taken []*net.IPNet) error {
+	if vn.Name == "" {
+		return errors.New("virtual network has empty name")
+	}
+	if vn.Device == "" {
+		return fmt.Errorf("virtual network %q has empty device", vn.Name)
+	}
+	if len(vn.Members) == 0 {
+		return fmt.Errorf("virtual network %q has no members", vn.Name)
+	}
+	if vn.VLANID != 0 && (vn.VLANID < 1 || vn.VLANID > MaxVLANID) {
+		return fmt.Errorf("virtual network %q has VLAN ID %d, want 1..%d or 0 to allocate", vn.Name, vn.VLANID, MaxVLANID)
+	}
+	for _, m := range vn.Members {
+		if m.Device != vn.Device {
+			return fmt.Errorf("virtual network %q is on %s but member %s is on %s: M4 holds one Device", vn.Name, vn.Device, m, m.Device)
+		}
+		if topo == nil || !topo.HasInterface(m) {
+			return fmt.Errorf("virtual network %q member %s is not in the Intended topology", vn.Name, m)
+		}
+		if _, ok := topo.LinkAt(m); ok {
+			return fmt.Errorf("virtual network %q member %s is on a fabric Link, not host-facing", vn.Name, m)
+		}
+	}
+	if vn.VLANID != 0 {
+		for _, o := range set {
+			if o.Name != vn.Name && o.Device == vn.Device && o.VLANID == vn.VLANID {
+				return fmt.Errorf("VLAN ID %d is already taken on %s by %q", vn.VLANID, vn.Device, o.Name)
+			}
+		}
+	}
+	if vn.Gateway != nil {
+		if !ten.Contains(vn.Gateway.IP) {
+			return fmt.Errorf("virtual network %q gateway %s is outside 10.0.0.0/8", vn.Name, vn.Gateway)
+		}
+		for _, o := range set {
+			if o.Name != vn.Name && o.Gateway != nil && subnetsOverlap(o.Gateway, vn.Gateway) {
+				return fmt.Errorf("virtual network %q gateway %s overlaps %q's gateway %s", vn.Name, vn.Gateway, o.Name, o.Gateway)
+			}
+		}
+		for _, t := range taken {
+			if subnetsOverlap(t, vn.Gateway) {
+				return fmt.Errorf("virtual network %q gateway %s overlaps the in-use subnet %s", vn.Name, vn.Gateway, t)
+			}
+		}
+	}
+	return nil
+}
+
+// AllocateVLANID returns the smallest VLAN ID on device that no
+// Virtual Network in set already holds there. VLAN IDs are unique per
+// Device, so another Device's VLAN does not block one here.
+func AllocateVLANID(device DeviceID, set []VirtualNetwork) (int, error) {
+	used := map[int]bool{}
+	for _, o := range set {
+		if o.Device == device && o.VLANID != 0 {
+			used[o.VLANID] = true
+		}
+	}
+	for id := 1; id <= MaxVLANID; id++ {
+		if !used[id] {
+			return id, nil
+		}
+	}
+	return 0, fmt.Errorf("no free VLAN ID on %s: 1..%d are all taken", device, MaxVLANID)
+}
