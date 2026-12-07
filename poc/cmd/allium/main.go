@@ -39,6 +39,7 @@ import (
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/poller"
 	"github.com/dtalayco/allium/poc/internal/telemetry"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 	"github.com/dtalayco/allium/poc/web"
 )
 
@@ -121,6 +122,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		intended = lab.Topology
 	}
+	if fakeNet != nil && lab == nil {
+		// The no-lab demo: the fixture's cabling is the Intended
+		// topology, so Virtual Networks have something to be
+		// validated against.
+		lab = &intent.SonicLab{Topology: fakeNet.Cabling()}
+		intended = lab.Topology
+	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
 	chassis := &sonic.ChassisMap{}
@@ -180,7 +188,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *eventRates < *counterInterval {
 		return fmt.Errorf("-event-rates %v is shorter than -counter-poll %v", *eventRates, *counterInterval)
 	}
-	apiSrv := api.New(api.Config{Source: p, Counters: counters, Intended: lab, RatesInterval: *eventRates, Logger: logger})
+	apiSrv := api.New(api.Config{Source: p, Counters: counters, Intended: lab, RatesInterval: *eventRates, Logger: logger,
+		VNet: vnet.NewStore(),
+		Drivers: func(id model.DeviceID) (driver.Driver, bool) {
+			for _, d := range drivers {
+				if d.Device() == id {
+					return d, true
+				}
+			}
+			return nil, false
+		},
+	})
 
 	// The API keeps its /api/v1 paths; everything else serves the
 	// heat map. apiSrv's own mux already answers /api/ with JSON

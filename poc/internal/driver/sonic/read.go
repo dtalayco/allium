@@ -14,6 +14,42 @@ import (
 	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
+// Addresses returns the routed addresses the switch holds, keyed by
+// Interface name: CONFIG_DB's "INTERFACE|<port>|<prefix>" keys. A
+// bare "INTERFACE|<port>" key carries no address and is skipped; a
+// port with no address is absent from the result.
+func (d *Driver) Addresses(ctx context.Context) (map[string][]string, error) {
+	const op = "addresses"
+	callCtx, cancel, err := d.begin(ctx, op)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+
+	keys, err := d.client.Do(callCtx, d.dbs.Config, []string{"KEYS", "INTERFACE|*"})
+	if err != nil {
+		return nil, d.fail(ctx, callCtx, op, err)
+	}
+	out := map[string][]string{}
+	for _, k := range replyStrings(keys) {
+		ks, ok := k.(string)
+		if !ok {
+			continue
+		}
+		// "INTERFACE|<port>|<prefix>": the bare "INTERFACE|<port>"
+		// key the switch also holds is not an address.
+		parts := strings.Split(ks, "|")
+		if len(parts) != 3 || parts[2] == "" {
+			continue
+		}
+		out[parts[1]] = append(out[parts[1]], parts[2])
+	}
+	for _, prefixes := range out {
+		slices.Sort(prefixes)
+	}
+	return out, nil
+}
+
 // VirtualNetworkState reads one VLAN out of the switch.
 func (d *Driver) VirtualNetworkState(ctx context.Context, vid int) (vnet.Observed, error) {
 	const op = "vnet-state"

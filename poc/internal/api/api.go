@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/dtalayco/allium/poc/internal/discovery"
+	"github.com/dtalayco/allium/poc/internal/driver"
 	"github.com/dtalayco/allium/poc/internal/intent"
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/poller"
 	"github.com/dtalayco/allium/poc/internal/telemetry"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
 // Source supplies the Snapshot to serve. *poller.Poller is a Source.
@@ -68,6 +70,17 @@ type Config struct {
 
 	// Logger receives encoding errors. Nil means slog.Default().
 	Logger *slog.Logger
+
+	// VNet is the Virtual Network store the /virtual-networks
+	// endpoints serve (issue #48). Nil means the API serves no
+	// Virtual Networks: those paths report no such endpoint.
+	VNet *vnet.Store
+
+	// Drivers returns the Driver for one of a Virtual Network's
+	// Devices. Required when VNet is set: create reads the Device's
+	// addresses through it, apply writes through it, and each pass
+	// verifies through it.
+	Drivers func(model.DeviceID) (driver.Driver, bool)
 }
 
 // Defaults for Config.
@@ -83,6 +96,7 @@ type Server struct {
 	src      Source
 	counters Counters
 	intended *intent.SonicLab
+	vnet     *vnet.Store
 	cfg      Config
 	log      *slog.Logger
 	mux      *http.ServeMux
@@ -106,7 +120,7 @@ func New(cfg Config) *Server {
 	if cfg.KeepAlive <= 0 {
 		cfg.KeepAlive = DefaultKeepAlive
 	}
-	s := &Server{src: cfg.Source, counters: cfg.Counters, intended: cfg.Intended, cfg: cfg, log: cfg.Logger, hub: newHub()}
+	s := &Server{src: cfg.Source, counters: cfg.Counters, intended: cfg.Intended, vnet: cfg.VNet, cfg: cfg, log: cfg.Logger, hub: newHub()}
 	mux := http.NewServeMux()
 	s.mux = mux
 	mux.HandleFunc("GET /api/v1/devices", s.snap(s.devices))
@@ -116,8 +130,16 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /api/v1/diff", s.snap(s.diff))
 	mux.HandleFunc("GET /api/v1/attachments", s.attachments)
 	mux.HandleFunc("GET /api/v1/events", s.events)
-	// Everything else under /api/ gets a JSON error. The API is
-	// read-only, so a method other than GET is never allowed.
+	if s.vnet != nil {
+		mux.HandleFunc("GET /api/v1/virtual-networks", s.vnetList)
+		mux.HandleFunc("POST /api/v1/virtual-networks", s.vnetCreate)
+		mux.HandleFunc("GET /api/v1/virtual-networks/{name}", s.vnetGet)
+		mux.HandleFunc("POST /api/v1/virtual-networks/{name}/apply", s.vnetApply)
+		mux.HandleFunc("DELETE /api/v1/virtual-networks/{name}", s.vnetDelete)
+	}
+	// Everything else under /api/ gets a JSON error. The Virtual
+	// Network endpoints are the only writes, and they are registered
+	// above only when a store is set.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")

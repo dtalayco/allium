@@ -168,3 +168,20 @@ func (d *fakeDriver) VirtualNetworkState(ctx context.Context, vid int) (vnet.Obs
 	}
 	return d.net.observed(vid), nil
 }
+
+// Addresses returns the routed addresses the fake Device holds, in
+// the CONFIG_DB emulation, keyed by Interface name.
+func (d *fakeDriver) Addresses(ctx context.Context) (map[string][]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fake device %s: %w", d.id, err)
+	}
+	if d.closed.Load() {
+		return nil, fmt.Errorf("fake device %s: %w", d.id, driver.ErrClosed)
+	}
+	d.net.mu.Lock()
+	defer d.net.mu.Unlock()
+	if err := d.net.check(d.id); err != nil {
+		return nil, err
+	}
+	return d.net.addresses(d.id), nil
+}

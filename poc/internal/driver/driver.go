@@ -55,6 +55,12 @@ type Driver interface {
 	// Interface name. Each sample's Time is when it was read.
 	Counters(ctx context.Context) (map[string]model.Counters, error)
 
+	// Addresses returns the routed addresses the Device holds, keyed
+	// by Interface name and sorted within each name. A port with no
+	// address is absent. A Virtual Network's create reads this to
+	// plan the addresses its member ports give up (issue #48).
+	Addresses(ctx context.Context) (map[string][]string, error)
+
 	// VirtualNetworkState returns what the Device reports about one
 	// VLAN: the CONFIG_DB keys it holds, and the members its running
 	// config has taken up (issue #47).

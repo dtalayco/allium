@@ -63,6 +63,13 @@ func (s *Server) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-next:
+			if snap := s.src.Latest(); snap != nil && snap.Seq != seq {
+				seq = snap.Seq
+				s.publishTopology(snap)
+				// Issue #47: every pass reads each Virtual
+				// Network's Device back and updates its status.
+				s.verifyVNet(ctx)
+			}
 		case <-t.C:
 			if snap := s.src.Latest(); snap != nil && snap.Err == nil {
 				s.publishRates(snap)
@@ -156,10 +163,11 @@ type kind int
 const (
 	kindTopology kind = iota
 	kindRates
+	kindVNet
 	nKinds
 )
 
-var kindNames = [nKinds]string{EventTopology, EventRates}
+var kindNames = [nKinds]string{EventTopology, EventRates, EventVNet}
 
 // event is one published event. data is its JSON, shared by every
 // client.

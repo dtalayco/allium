@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -532,4 +533,48 @@ func parseIface(s string) (model.InterfaceID, bool) {
 		return model.InterfaceID{}, false
 	}
 	return model.InterfaceID{Device: model.DeviceID(s[:i]), Name: s[i+1:]}, true
+}
+
+// addresses reads one Device's routed addresses out of the CONFIG_DB
+// emulation, sorted the way the Driver contract sorts lists.
+func (n *Network) addresses(dev model.DeviceID) map[string][]string {
+	out := map[string][]string{}
+	prefix := "INTERFACE|" + string(dev) + ":"
+	for k := range n.config {
+		if !strings.HasPrefix(k, prefix) {
+			continue
+		}
+		rest := k[len(prefix):]
+		i := strings.Index(rest, "|")
+		if i <= 0 || i == len(rest)-1 {
+			continue // "INTERFACE|dev:port" carries no address
+		}
+		out[rest[:i]] = append(out[rest[:i]], rest[i+1:])
+	}
+	for _, ps := range out {
+		slices.Sort(ps)
+	}
+	return out
+}
+
+// SetAddresses sets the routed addresses a port carries in the
+// CONFIG_DB emulation: the state a create's remove steps take and a
+// delete puts back (issue #48). The Interface must exist, and each
+// prefix must be a CIDR.
+func (n *Network) SetAddresses(i model.InterfaceID, prefixes ...string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := n.check(i.Device); err != nil {
+		return err
+	}
+	if _, ok := n.devices[i.Device][i.Name]; !ok {
+		return fmt.Errorf("fake device %s has no Interface %s", i.Device, i.Name)
+	}
+	for _, p := range prefixes {
+		if _, _, err := net.ParseCIDR(p); err != nil {
+			return fmt.Errorf("fake device %s: address %q is not a CIDR: %w", i.Device, p, err)
+		}
+		n.config[addressKey(i, p)] = map[string]string{}
+	}
+	return nil
 }

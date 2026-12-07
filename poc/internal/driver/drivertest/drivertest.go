@@ -60,6 +60,33 @@ var methods = []method{
 		}
 		return err
 	}},
+	{"Addresses", func(t *testing.T, ctx context.Context, d driver.Driver) error {
+		as, err := d.Addresses(ctx)
+		if err != nil {
+			return err
+		}
+		ifs, ierr := d.Interfaces(ctx)
+		if ierr != nil {
+			t.Errorf("Interfaces, after Addresses succeeded: %v", ierr)
+			return nil
+		}
+		known := map[string]bool{}
+		for _, f := range ifs {
+			known[f.Name] = true
+		}
+		for name, prefixes := range as {
+			if !known[name] {
+				t.Errorf("Addresses has %q, which Interfaces does not list", name)
+			}
+			if len(prefixes) == 0 {
+				t.Errorf("Addresses[%q] is empty; a port with no address should be absent", name)
+			}
+			if !slices.IsSorted(prefixes) {
+				t.Errorf("Addresses[%q] not sorted: %v", name, prefixes)
+			}
+		}
+		return nil
+	}},
 	{"VirtualNetworkState", func(t *testing.T, ctx context.Context, d driver.Driver) error {
 		_, err := d.VirtualNetworkState(ctx, 4094)
 		return err
