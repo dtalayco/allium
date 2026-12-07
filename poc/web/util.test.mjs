@@ -430,6 +430,40 @@ check("fabricLayout: each row spreads left to right by name", () => {
   assert.ok(p.leaf1.x < p.leaf2.x && p.leaf2.x < p.leaf3.x && p.leaf3.x < p.leaf4.x);
 });
 
+check("fabricLayout: phone widths keep two hosts per leaf apart", () => {
+  // Review round 1, F3: the two-host lab at phone widths read
+  // "host32 host54" — the fan ran into the neighbour leaf's hosts
+  // and half of them could not be tapped. The fan now stays inside
+  // its leaf's slot, and drops to two sub-rows when even that
+  // crowds the labels.
+  const devs = ["spine1", "leaf1", "leaf2", "host1", "host2", "host3", "host4"];
+  const att = [1, 2, 3, 4].map((i) => ({
+    device: "host" + i,
+    via: { device: i <= 2 ? "leaf1" : "leaf2", name: "Ethernet" + (8 + i) },
+  }));
+  for (const w of [320, 360, 430]) {
+    const p = fabricLayout(devs, att, w, 640);
+    const hosts = ["host1", "host2", "host3", "host4"].map((h) => p[h]);
+    for (let i = 0; i < hosts.length; i++)
+      for (let j = i + 1; j < hosts.length; j++) {
+        const a = hosts[i], b = hosts[j];
+        const sep = Math.abs(a.x - b.x) >= 48 || Math.abs(a.y - b.y) >= 36;
+        assert.ok(sep, `at ${w}px, host${i + 1} and host${j + 1} overlap: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+      }
+  }
+});
+
+check("fabricLayout: the desktop fan keeps its 56 px spacing", () => {
+  const devs = ["leaf1", "leaf2", "host1", "host2", "host3", "host4"];
+  const att = [1, 2, 3, 4].map((i) => ({
+    device: "host" + i,
+    via: { device: i <= 2 ? "leaf1" : "leaf2", name: "Ethernet" + (8 + i) },
+  }));
+  const p = fabricLayout(devs, att, 1200, 800);
+  assert.ok(Math.abs(p.host2.x - p.host1.x - 56) < 0.01, `fan gap ${p.host2.x - p.host1.x}`);
+  assert.equal(p.host1.y, p.host2.y);
+});
+
 check("fabricLayout: an ultrawide stage caps and centers the drawing", () => {
   // Review round 2, F10: past 1400 px of usable width the rows stop
   // spreading — the map stays a chosen picture, centered, instead of

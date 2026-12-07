@@ -1158,7 +1158,13 @@ async function vnetStore() {
   if (!c.name.trim()) return fail("give the network a name");
   if (!c.members.length) return fail("pick at least one member port on the map");
   if (!device) return fail("all member ports must sit on one Device");
-  const vlan = parseInt(c.vlanId || "0", 10);
+  // The VLAN field takes digits only (review round 1, F10): parseInt
+  // turned "abc" into NaN (silently 0, a different network than the
+  // one asked for) and "12abc" into 12.
+  const vlanRaw = (c.vlanId || "").trim();
+  if (vlanRaw !== "" && !/^\d+$/.test(vlanRaw))
+    return fail("the VLAN ID must be a number from 2 to 4094, or empty to allocate one");
+  const vlan = vlanRaw === "" ? 0 : parseInt(vlanRaw, 10);
   state.vnetBusy = true;
   state.vnetErr = null;
   renderVNetCreate();
@@ -1169,7 +1175,7 @@ async function vnetStore() {
       body: JSON.stringify({
         name: c.name.trim(),
         device,
-        vlan_id: Number.isFinite(vlan) ? vlan : 0,
+        vlan_id: vlan,
         gateway: c.gateway.trim(),
         members: c.members,
       }),

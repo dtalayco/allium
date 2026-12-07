@@ -555,8 +555,29 @@ export function fabricLayout(devices, attachments, w, h) {
     const cx = pos[leaf]
       ? pos[leaf].x
       : x0 + usable * (li + 0.5) / leafNames.length;
+    // The fan must stay inside this leaf's slot: at phone widths a
+    // fixed 56 px fan put a neighbour leaf's hosts into these labels,
+    // and the row read "host32 host54" with half of them untappable
+    // (review round 1, F3 — the two-host lab). When one row cannot
+    // space the labels either, the hosts drop to two sub-rows under
+    // their leaf, which the fit brings into view.
+    const slot = usable / leafNames.length;
+    let rows = 1;
+    let gap = Math.min(56, (slot * 0.92) / list.length);
+    if (gap < 48) {
+      rows = 2;
+      gap = Math.min(56, (slot * 0.92) / Math.ceil(list.length / 2));
+    }
     list.forEach((host, i) => {
-      pos[host] = { x: cx + (i - (list.length - 1) / 2) * 56, y: hostY };
+      const r = rows === 1 ? 0 : i % 2;
+      const inRow =
+        rows === 1 ? list.length : list.filter((_, j) => j % 2 === r).length;
+      let col = 0;
+      for (let j = 0; j < i; j++) if (rows === 1 || j % 2 === r) col++;
+      pos[host] = {
+        x: cx + (col - (inRow - 1) / 2) * gap,
+        y: hostY + r * 40,
+      };
     });
   });
   return pos;
