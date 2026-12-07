@@ -1010,7 +1010,7 @@ function memberRatesHTML(members) {
     .join("");
   return (
     '<div class="panel-title">PORT RATES</div><div class="vn-list">' + rows + "</div>" +
-    '<div class="detail-note">The switch\'s port counters — the same numbers that color the wire on the map.</div>'
+    '<div class="detail-note">The switch\'s port counters (the numbers that color the wire).</div>'
   );
 }
 
@@ -1037,9 +1037,10 @@ function renderVNetList() {
         "click the host-facing nodes on the map to pick member ports, and the " +
         "controller previews the exact changes before it writes anything.</div>") +
     vnetLogHTML() +
-    '<div class="detail-note">Statuses come from the controller verifying ' +
-    'every pass: <b>pending</b> never applied, <b>applied</b> the switch holds the intent, ' +
-    "<b>drifted</b> changed by hand, <b>partially-applied</b>/<b>failed</b> a stopped apply.</div>";
+    '<div class="detail-note">The controller verifies every pass and reports where the ' +
+    'network stands. Pending means no apply has landed. Applied means the switch holds ' +
+    "intent. Drifted means changed by hand. Partially-applied or failed means a " +
+    "stopped apply.</div>";
   const nw = $("vnet-new");
   if (nw)
     nw.addEventListener("click", () => {
@@ -1066,11 +1067,11 @@ function renderVNetCreate() {
     '<div class="vn-form">' +
     '<label for="vn-name">NAME</label>' +
     '<input id="vn-name" data-f="name" value="' + esc(c.name) + '" placeholder="blue" autocomplete="off">' +
-    '<label for="vn-vlan">VLAN ID — 0 allocates the smallest free one</label>' +
+    '<label for="vn-vlan">VLAN ID: 0 allocates the smallest free one</label>' +
     '<input id="vn-vlan" data-f="vlanId" value="' + esc(c.vlanId) + '" inputmode="numeric">' +
     '<label for="vn-gw">GATEWAY (CIDR, optional)</label>' +
     '<input id="vn-gw" data-f="gateway" value="' + esc(c.gateway) + '" placeholder="10.1.100.1/24" autocomplete="off">' +
-    '<label>MEMBER PORTS — click host-facing nodes or wires on the map</label>' +
+    '<label>MEMBER PORTS: click host-facing nodes or wires on the map</label>' +
     '<div class="vn-chips" id="vn-members">' + chips + "</div>" +
     "</div>" +
     '<div class="vn-actions">' +
@@ -1078,8 +1079,8 @@ function renderVNetCreate() {
     (state.vnetBusy ? "…" : "PREVIEW") + "</button>" +
     '<button type="button" class="btn btn-ghost" id="vn-cancel">CANCEL</button>' +
     "</div>" +
-    '<div class="detail-note">All member ports sit on one Device. Creating ' +
-    "stores the intent and returns the plan; nothing is written until you apply it.</div>";
+    '<div class="detail-note">All member ports sit on one Device. Creating stores the ' +
+    "intent and returns the plan. The controller writes nothing until you apply.</div>";
   for (const el of $("panel-body").querySelectorAll("[data-f]"))
     el.addEventListener("input", () => { state.create[el.dataset.f] = el.value; });
   $("vn-store").addEventListener("click", vnetStore);
@@ -1274,8 +1275,8 @@ function renderVNetOpen() {
     '<button type="button" class="btn btn-danger" id="vnet-delete"' + (state.vnetBusy ? " disabled" : "") + ">DELETE</button>" +
     '<button type="button" class="btn btn-ghost" id="vnet-back">BACK</button>' +
     "</div>" +
-    '<div class="detail-note">Members are highlighted on the map. Status is ' +
-    "re-verified every pass and never repaired here.</div>";
+    '<div class="detail-note">The map rings the members. The controller re-verifies ' +
+    "the status every pass and never repairs it.</div>";
   const apply = $("vnet-apply");
   if (apply) apply.addEventListener("click", () => vnetApply(vn.name));
   const delBtn = $("vnet-delete");
