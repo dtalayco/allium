@@ -209,3 +209,5 @@ ts	id	event	commit	hash	note	result
 2026-12-07T20:58:03Z	matrix-failpath	mutate	7e9beb3	6e2e869a565187a4	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/matrix-failpath.txt	killed 1 of 1
 2026-12-07T21:02:54Z	matrix-baseline	mutate	7e9beb3	2b138ed552fa832e	killed 0, survived 1, invalid 0. 1 planted. Report in verify/mutation/matrix-baseline.txt	killed 0 of 1
 2026-12-07T21:07:18Z	matrix-baseline	mutate	7e9beb3	2b138ed552fa832e	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/matrix-baseline.txt	killed 1 of 1
+2026-12-07T21:07:39Z	matrix-baseline	run	71385f5	2b138ed552fa832e	exit 0, 142.8 s	holds
+2026-12-07T21:10:02Z	matrix-baseline	sync	71385f5	2b138ed552fa832e	Read the change: the round-1 rewrite of vn-matrix.sh (measured loss, scene C, evidence capture, single teardown) and the new baseline check; the mutation restored the file, and the re-run is green with the new check in place.	holds
