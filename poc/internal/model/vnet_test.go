@@ -13,7 +13,7 @@ import (
 // vnetFixture: leaf1 with two fabric ports (Ethernet0, Ethernet4,
 // linked to spine1) and two host-facing ports (Ethernet8, Ethernet12,
 // no Link). taken: the two host-port subnets the lab already holds.
-func vnetFixture(t *testing.T) (*Topology, []*net.IPNet) {
+func vnetFixture(t *testing.T) (*Topology, []string) {
 	t.Helper()
 	topo := NewTopology()
 	for _, d := range []DeviceID{"leaf1", "spine1", "leaf2"} {
@@ -43,18 +43,15 @@ func vnetFixture(t *testing.T) (*Topology, []*net.IPNet) {
 			t.Fatal(err)
 		}
 	}
-	_, a, _ := net.ParseCIDR("10.1.1.1/24")
-	_, b, _ := net.ParseCIDR("10.1.2.1/24")
-	return topo, []*net.IPNet{a, b}
+	return topo, []string{"10.1.1.1/24", "10.1.2.1/24"}
 }
 
-func gw(t *testing.T, cidr string) *net.IPNet {
+func gw(t *testing.T, cidr string) string {
 	t.Helper()
-	_, n, err := net.ParseCIDR(cidr)
-	if err != nil {
+	if _, _, err := net.ParseCIDR(cidr); err != nil {
 		t.Fatal(err)
 	}
-	return n
+	return cidr
 }
 
 func validVN(t *testing.T) VirtualNetwork {

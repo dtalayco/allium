@@ -13,17 +13,33 @@ import (
 	"net"
 )
 
+// InterfaceAddress is one prefix on one Interface, as the switch
+// holds it in its INTERFACE table: the key carries the host address
+// and the prefix length ("10.1.1.1/24"), so the model keeps the CIDR
+// string and not a normalized network.
+type InterfaceAddress struct {
+	Iface  InterfaceID `json:"iface"`
+	Prefix string      `json:"prefix"`
+}
+
 // VirtualNetwork names a VLAN on one Device. VLANID 0 means "not
 // allocated yet": the caller asks AllocateVLANID and stores the
 // result. Members are host-facing Interfaces (they carry no fabric
 // Link), all on Device. Gateway is the VLAN interface's prefix,
 // optional; the lab's scenario gives 10.1.100.1/24.
+//
+// Taken holds the addresses the create took from the member ports,
+// recorded when the apply landed: deleting the network puts them
+// back, and nothing else knows what the ports held before (issue
+// #45's delete plan, and doc/poc.md's "deleting blue restores the
+// previous addressing").
 type VirtualNetwork struct {
-	Name    string        `json:"name"`
-	Device  DeviceID      `json:"device"`
-	VLANID  int           `json:"vlan_id"`
-	Members []InterfaceID `json:"members"`
-	Gateway *net.IPNet    `json:"gateway,omitempty"`
+	Name    string             `json:"name"`
+	Device  DeviceID           `json:"device"`
+	VLANID  int                `json:"vlan_id"`
+	Members []InterfaceID      `json:"members"`
+	Gateway string             `json:"gateway,omitempty"`
+	Taken   []InterfaceAddress `json:"taken,omitempty"`
 }
 
 // MaxVLANID is the top of the VLAN range a switch can hold. SONiC
@@ -36,11 +52,19 @@ const MaxVLANID = 4094
 // (doc/poc-notes/m4-vlan-check.md, question 2).
 var ten = &net.IPNet{IP: net.IPv4(10, 0, 0, 0), Mask: net.CIDRMask(8, 32)}
 
-// subnetsOverlap reports whether two prefixes share any address.
-// net.IPNet has no Overlaps method; a non-empty intersection always
-// puts one prefix's network address inside the other.
-func subnetsOverlap(a, b *net.IPNet) bool {
-	return a.Contains(b.IP) || b.Contains(a.IP)
+// subnetsOverlap reports whether two CIDR prefixes share any
+// address. A non-empty intersection always puts one prefix's network
+// address inside the other.
+func subnetsOverlap(a, b string) bool {
+	_, na, err := net.ParseCIDR(a)
+	if err != nil {
+		return false
+	}
+	_, nb, err := net.ParseCIDR(b)
+	if err != nil {
+		return false
+	}
+	return na.Contains(nb.IP) || nb.Contains(na.IP)
 }
 
 // ValidateVirtualNetwork reports why vn cannot be Intended State.
@@ -49,7 +73,7 @@ func subnetsOverlap(a, b *net.IPNet) bool {
 // carry no fabric Link — a host-facing port), and taken is every
 // subnet already in use on the fabric (switch-port addresses and
 // other gateways): a gateway that overlaps one is not allocatable.
-func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topology, taken []*net.IPNet) error {
+func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topology, taken []string) error {
 	if vn.Name == "" {
 		return errors.New("virtual network has empty name")
 	}
@@ -80,12 +104,16 @@ func ValidateVirtualNetwork(vn VirtualNetwork, set []VirtualNetwork, topo *Topol
 			}
 		}
 	}
-	if vn.Gateway != nil {
-		if !ten.Contains(vn.Gateway.IP) {
+	if vn.Gateway != "" {
+		_, gwNet, err := net.ParseCIDR(vn.Gateway)
+		if err != nil {
+			return fmt.Errorf("virtual network %q gateway %q is not a CIDR prefix", vn.Name, vn.Gateway)
+		}
+		if !ten.Contains(gwNet.IP) {
 			return fmt.Errorf("virtual network %q gateway %s is outside 10.0.0.0/8", vn.Name, vn.Gateway)
 		}
 		for _, o := range set {
-			if o.Name != vn.Name && o.Gateway != nil && subnetsOverlap(o.Gateway, vn.Gateway) {
+			if o.Name != vn.Name && o.Gateway != "" && subnetsOverlap(o.Gateway, vn.Gateway) {
 				return fmt.Errorf("virtual network %q gateway %s overlaps %q's gateway %s", vn.Name, vn.Gateway, o.Name, o.Gateway)
 			}
 		}
