@@ -98,3 +98,28 @@ carries an address (the CLI refuses; a raw write half-applies).
 Those two quirks are inputs to #45 and #46: the plan's step order, and
 the driver's refusal to write a member before its port's addresses are
 gone.
+
+## Addendum (2026-12-07): the bare keys, proven for the raw driver
+
+#46 writes CONFIG_DB keys directly instead of calling the CLI, so the
+bare keys the CLI maintained had to be re-proven by hand on leaf1:
+
+* **`INTERFACE|<port>` (bare) makes the port a router port even with
+  no address on it.** With the address keys removed and the bare key
+  standing, a raw `VLAN_MEMBER` write propagates to APPL_DB but
+  orchagent keeps logging `Cannot create bridge port, interface
+  Ethernet8 is a router port`. Deleting the bare key stops the errors
+  at once: `Add bridge port Ethernet8 to default 1Q bridge`. So the
+  driver's remove-address deletes the address key and, when it was the
+  port's last address, the bare key too — the CLI's end state.
+* **`VLAN_INTERFACE|Vlan<vid>` (bare) is what configures the
+  gateway.** The prefixed `VLAN_INTERFACE|Vlan100|10.1.100.1/24` key
+  alone never lands: Vlan100 comes up without the address. Adding the
+  bare key puts `10.1.100.1/24` on Vlan100 in the kernel. The driver's
+  add-gateway writes both keys, remove-gateway deletes both.
+* **Restoring is symmetric.** Recreating the bare `INTERFACE|<port>`
+  key and the address keys puts the address back on the port
+  (`10.1.1.1/24` returned to Ethernet8). The driver's restore-address
+  writes both.
+* APPL_DB holds no `VLAN_INTERFACE_TABLE` row in this image; the
+  gateway's proof is the kernel (`ip addr show Vlan100`), as above.

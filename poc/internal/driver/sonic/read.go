@@ -85,14 +85,16 @@ func (d *Driver) VirtualNetworkState(ctx context.Context, vid int) (vnet.Observe
 		if replyString(mode) != "untagged" {
 			continue
 		}
-		m, ok := parseIface(strings.TrimPrefix(ks, memberPrefix))
-		if !ok {
+		// The key carries no device: one Redis is one switch, so
+		// the suffix is the port's name on this Device.
+		m := model.InterfaceID{Device: d.id, Name: strings.TrimPrefix(ks, memberPrefix)}
+		if m.Name == "" {
 			continue
 		}
 		ob.Members = append(ob.Members, m)
 		// The running config: APPL_DB holds a row per member the
 		// switch took up.
-		row, err := d.client.Do(callCtx, appl, []string{"EXISTS", "VLAN_MEMBER_TABLE:Vlan" + strconv.Itoa(vid) + ":" + m.String()})
+		row, err := d.client.Do(callCtx, appl, []string{"EXISTS", "VLAN_MEMBER_TABLE:Vlan" + strconv.Itoa(vid) + ":" + m.Name})
 		if err != nil {
 			return vnet.Observed{}, d.fail(ctx, callCtx, op, err)
 		}
@@ -152,14 +154,4 @@ func replyStrings(replies []any) []any {
 		return v
 	}
 	return nil
-}
-
-// parseIface reads a "device:name" key part back into an
-// InterfaceID.
-func parseIface(s string) (model.InterfaceID, bool) {
-	i := strings.Index(s, ":")
-	if i <= 0 || i == len(s)-1 {
-		return model.InterfaceID{}, false
-	}
-	return model.InterfaceID{Device: model.DeviceID(s[:i]), Name: s[i+1:]}, true
 }

@@ -61,9 +61,10 @@ type Network struct {
 	unreachable map[model.DeviceID]bool
 	traffic     map[model.InterfaceID]trafficRate
 	// config is the CONFIG_DB emulation the write path lands in: the
-	// SONiC driver's keys and shapes, so a test that inspects it sees
-	// what the switch would hold (issue #46).
-	config map[string]map[string]string
+	// SONiC driver's keys and shapes — per Device, since one Redis is
+	// one switch — so a test that inspects it sees what the switch
+	// would hold (issue #46).
+	config map[model.DeviceID]map[string]map[string]string
 	// ApplyHook, when set, fails the steps it is given — the test's
 	// handle on a failure partway through a plan.
 	ApplyHook func(vnet.Step) error
@@ -78,7 +79,7 @@ func New() *Network {
 		overrides:   make(map[model.InterfaceID]neighborOverride),
 		unreachable: make(map[model.DeviceID]bool),
 		traffic:     make(map[model.InterfaceID]trafficRate),
-		config:      make(map[string]map[string]string),
+		config:      make(map[model.DeviceID]map[string]map[string]string),
 	}
 }
 
@@ -440,27 +441,50 @@ func (n *Network) check(id model.DeviceID) error {
 }
 
 // The CONFIG_DB keys the write path uses, as SONiC holds them
-// (doc/poc-notes/m4-vlan-check.md, question 3): the VLAN, its
-// untagged members, the VLAN interface's prefix, and the port
-// addresses the create takes and the delete puts back.
+// (doc/poc-notes/m4-vlan-check.md, question 3 and its addendum):
+// they carry no device — one Redis is one switch — so each Device's
+// emulation is its own map. The VLAN, its untagged members, the
+// VLAN interface's prefixes, the bare keys the CLI maintained, and
+// the port addresses the create takes and the delete puts back.
 func vlanKey(vid int) string { return "VLAN|Vlan" + strconv.Itoa(vid) }
 func memberKey(vid int, port model.InterfaceID) string {
-	return "VLAN_MEMBER|Vlan" + strconv.Itoa(vid) + "|" + port.String()
+	return "VLAN_MEMBER|Vlan" + strconv.Itoa(vid) + "|" + port.Name
 }
 func gatewayKey(vid int, prefix string) string {
 	return "VLAN_INTERFACE|Vlan" + strconv.Itoa(vid) + "|" + prefix
 }
+func gatewayBareKey(vid int) string { return "VLAN_INTERFACE|Vlan" + strconv.Itoa(vid) }
 func addressKey(port model.InterfaceID, prefix string) string {
-	return "INTERFACE|" + port.String() + "|" + prefix
+	return "INTERFACE|" + port.Name + "|" + prefix
 }
 
-// portHasAddress reports whether the port still carries an address in
-// the CONFIG_DB emulation. The lab check proved why this matters: a
-// VLAN member written onto a routed port half-applies — the key lands
-// in every database and orchagent never creates the bridge port.
+// portKey is the bare INTERFACE key: the port's router-interface
+// entry, with no address in it.
+func portKey(port model.InterfaceID) string { return "INTERFACE|" + port.Name }
+
+// cfg returns one Device's CONFIG_DB emulation, creating it if needed.
+// The caller holds the mutex.
+func (n *Network) cfg(dev model.DeviceID) map[string]map[string]string {
+	m, ok := n.config[dev]
+	if !ok {
+		m = map[string]map[string]string{}
+		n.config[dev] = m
+	}
+	return m
+}
+
+// portHasAddress reports whether the port is still a router interface
+// in the CONFIG_DB emulation: an address on it, or the bare key. The
+// lab check proved why this matters: a VLAN member written onto a
+// routed port half-applies — the key lands in every database and
+// orchagent never creates the bridge port.
 func (n *Network) portHasAddress(port model.InterfaceID) bool {
-	prefix := "INTERFACE|" + port.String() + "|"
-	for k := range n.config {
+	db := n.cfg(port.Device)
+	if _, ok := db[portKey(port)]; ok {
+		return true
+	}
+	prefix := "INTERFACE|" + port.Name + "|"
+	for k := range db {
 		if strings.HasPrefix(k, prefix) {
 			return true
 		}
@@ -471,48 +495,74 @@ func (n *Network) portHasAddress(port model.InterfaceID) bool {
 // applyStep writes one plan step into the CONFIG_DB emulation. The
 // caller holds the mutex. It mirrors internal/driver/sonic/apply.go.
 func (n *Network) applyStep(s vnet.Step) error {
+	db := n.cfg(s.Device)
 	switch s.Kind {
 	case vnet.StepRemoveAddress:
-		delete(n.config, addressKey(s.Port, s.Prefix))
+		delete(db, addressKey(s.Port, s.Prefix))
+		// The bare key goes with the port's last address, the CLI's
+		// end state (the addendum): it would keep the port a router
+		// interface.
+		prefix := "INTERFACE|" + s.Port.Name + "|"
+		last := true
+		for k := range db {
+			if strings.HasPrefix(k, prefix) {
+				last = false
+				break
+			}
+		}
+		if last {
+			delete(db, portKey(s.Port))
+		}
 	case vnet.StepRestoreAddress:
-		n.config[addressKey(s.Port, s.Prefix)] = map[string]string{}
+		// Symmetric with remove: the bare key comes back with the
+		// address (the addendum).
+		db[portKey(s.Port)] = map[string]string{}
+		db[addressKey(s.Port, s.Prefix)] = map[string]string{}
 	case vnet.StepCreateVLAN:
-		n.config[vlanKey(s.VLANID)] = map[string]string{"vlanid": strconv.Itoa(s.VLANID)}
+		db[vlanKey(s.VLANID)] = map[string]string{"vlanid": strconv.Itoa(s.VLANID)}
 	case vnet.StepAddMember:
 		if n.portHasAddress(s.Port) {
-			return fmt.Errorf("fake device: %s still carries an address, a VLAN member on it would half-apply", s.Port)
+			return fmt.Errorf("fake device: %s is still a router interface, a VLAN member on it would half-apply", s.Port)
 		}
-		n.config[memberKey(s.VLANID, s.Port)] = map[string]string{"tagging_mode": "untagged"}
+		db[memberKey(s.VLANID, s.Port)] = map[string]string{"tagging_mode": "untagged"}
 	case vnet.StepRemoveMember:
-		delete(n.config, memberKey(s.VLANID, s.Port))
+		delete(db, memberKey(s.VLANID, s.Port))
 	case vnet.StepAddGateway:
-		n.config[gatewayKey(s.VLANID, s.Prefix)] = map[string]string{}
+		// The bare key is what configures the gateway; the prefixed
+		// key alone never lands (the addendum).
+		db[gatewayBareKey(s.VLANID)] = map[string]string{}
+		db[gatewayKey(s.VLANID, s.Prefix)] = map[string]string{}
 	case vnet.StepRemoveGateway:
-		delete(n.config, gatewayKey(s.VLANID, s.Prefix))
+		delete(db, gatewayKey(s.VLANID, s.Prefix))
+		delete(db, gatewayBareKey(s.VLANID))
 	case vnet.StepDeleteVLAN:
-		delete(n.config, vlanKey(s.VLANID))
+		delete(db, vlanKey(s.VLANID))
 	default:
 		return fmt.Errorf("fake device: unknown step %q", s.Kind)
 	}
 	return nil
 }
 
-// observed reads one VLAN out of the CONFIG_DB emulation, sorted the
-// way the Driver contract sorts lists.
-func (n *Network) observed(vid int) vnet.Observed {
+// observed reads one VLAN out of the Device's CONFIG_DB emulation,
+// sorted the way the Driver contract sorts lists.
+func (n *Network) observed(dev model.DeviceID, vid int) vnet.Observed {
+	db := n.cfg(dev)
 	prefix := "VLAN_MEMBER|Vlan" + strconv.Itoa(vid) + "|"
 	gwPrefix := "VLAN_INTERFACE|Vlan" + strconv.Itoa(vid) + "|"
 	ob := vnet.Observed{}
-	if _, ok := n.config[vlanKey(vid)]; ok {
+	if _, ok := db[vlanKey(vid)]; ok {
 		ob.VLANExists = true
 	}
-	for k, fields := range n.config {
+	for k, fields := range db {
 		switch {
 		case strings.HasPrefix(k, prefix):
 			if fields["tagging_mode"] != "untagged" {
 				continue
 			}
-			if m, ok := parseIface(strings.TrimPrefix(k, prefix)); ok {
+			// The key carries no device: the suffix is the port's
+			// name on this Device.
+			if name := strings.TrimPrefix(k, prefix); name != "" {
+				m := model.InterfaceID{Device: dev, Name: name}
 				ob.Members = append(ob.Members, m)
 				ob.Propagated = append(ob.Propagated, m)
 			}
@@ -525,31 +575,20 @@ func (n *Network) observed(vid int) vnet.Observed {
 	return ob
 }
 
-// parseIface reads a "device:name" key part back into an
-// InterfaceID.
-func parseIface(s string) (model.InterfaceID, bool) {
-	i := strings.Index(s, ":")
-	if i <= 0 || i == len(s)-1 {
-		return model.InterfaceID{}, false
-	}
-	return model.InterfaceID{Device: model.DeviceID(s[:i]), Name: s[i+1:]}, true
-}
-
-// addresses reads one Device's routed addresses out of the CONFIG_DB
+// addresses reads one Device's routed addresses out of its CONFIG_DB
 // emulation, sorted the way the Driver contract sorts lists.
 func (n *Network) addresses(dev model.DeviceID) map[string][]string {
 	out := map[string][]string{}
-	prefix := "INTERFACE|" + string(dev) + ":"
-	for k := range n.config {
-		if !strings.HasPrefix(k, prefix) {
+	for k := range n.cfg(dev) {
+		rest, ok := strings.CutPrefix(k, "INTERFACE|")
+		if !ok {
 			continue
 		}
-		rest := k[len(prefix):]
-		i := strings.Index(rest, "|")
-		if i <= 0 || i == len(rest)-1 {
-			continue // "INTERFACE|dev:port" carries no address
+		name, prefix, ok := strings.Cut(rest, "|")
+		if !ok || name == "" || prefix == "" {
+			continue // "INTERFACE|<port>" carries no address
 		}
-		out[rest[:i]] = append(out[rest[:i]], rest[i+1:])
+		out[name] = append(out[name], prefix)
 	}
 	for _, ps := range out {
 		slices.Sort(ps)
@@ -558,7 +597,8 @@ func (n *Network) addresses(dev model.DeviceID) map[string][]string {
 }
 
 // SetAddresses sets the routed addresses a port carries in the
-// CONFIG_DB emulation: the state a create's remove steps take and a
+// CONFIG_DB emulation — the bare router-interface key with them, as
+// the switch holds it: the state a create's remove steps take and a
 // delete puts back (issue #48). The Interface must exist, and each
 // prefix must be a CIDR.
 func (n *Network) SetAddresses(i model.InterfaceID, prefixes ...string) error {
@@ -570,11 +610,13 @@ func (n *Network) SetAddresses(i model.InterfaceID, prefixes ...string) error {
 	if _, ok := n.devices[i.Device][i.Name]; !ok {
 		return fmt.Errorf("fake device %s has no Interface %s", i.Device, i.Name)
 	}
+	db := n.cfg(i.Device)
 	for _, p := range prefixes {
 		if _, _, err := net.ParseCIDR(p); err != nil {
 			return fmt.Errorf("fake device %s: address %q is not a CIDR: %w", i.Device, p, err)
 		}
-		n.config[addressKey(i, p)] = map[string]string{}
+		db[portKey(i)] = map[string]string{}
+		db[addressKey(i, p)] = map[string]string{}
 	}
 	return nil
 }

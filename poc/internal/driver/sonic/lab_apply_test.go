@@ -2,14 +2,19 @@ package sonic_test
 
 // The write path against the live lab (issue #46's integration
 // test): apply a Virtual Network plan to leaf1's host-facing ports,
-// read the CONFIG_DB back, then delete it and read the addresses
-// back. Skipped unless the lab is up (make lab-test sets the
-// environment). The cleanup restores the lab even if an assertion
-// fails midway.
+// check the CONFIG_DB keys the lab check proved (doc/poc-notes/
+// m4-vlan-check.md and its addendum), wait for the switch's running
+// config to take the members up, then delete it and check the
+// addresses came back. Skipped unless the lab is up (make lab-test
+// sets the environment). The cleanup restores the lab even if an
+// assertion fails midway; the delete is idempotent, so running it
+// twice is harmless.
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/dtalayco/allium/poc/internal/driver/sonic"
 	"github.com/dtalayco/allium/poc/internal/labtest"
@@ -56,18 +61,18 @@ func TestLabApplyVirtualNetwork(t *testing.T) {
 	ctx := context.Background()
 
 	// The addresses the ports hold today, read from CONFIG_DB so the
-	// test does not hard-code the lab's addressing.
+	// test does not hard-code the lab's addressing. The keys carry no
+	// device: one Redis is one switch.
 	current := map[model.InterfaceID][]string{}
 	for _, m := range members {
-		replies, err := rc.Do(ctx, 4, []string{"KEYS", "INTERFACE|" + m.String() + "|*"})
+		replies, err := rc.Do(ctx, 4, []string{"KEYS", "INTERFACE|" + m.Name + "|*"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if arr, ok := replies[0].([]any); ok {
 			for _, k := range arr {
 				if s, ok := k.(string); ok {
-					prefix := s[len("INTERFACE|"+m.String()+"|"):]
-					current[m] = append(current[m], prefix)
+					current[m] = append(current[m], s[len("INTERFACE|"+m.Name+"|"):])
 				}
 			}
 		}
@@ -100,37 +105,117 @@ func TestLabApplyVirtualNetwork(t *testing.T) {
 		}
 	})
 
-	// Read the CONFIG_DB back: the VLAN, the members, the gateway.
+	// The CONFIG_DB holds the keys the lab check proved — the VLAN,
+	// the bare gateway key that configures the address, the prefixed
+	// gateway key, and each member untagged.
 	for _, key := range []string{
 		"VLAN|Vlan100",
+		"VLAN_INTERFACE|Vlan100",
 		"VLAN_INTERFACE|Vlan100|10.1.100.1/24",
 	} {
-		replies, err := rc.Do(ctx, 4, []string{"EXISTS", key})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n, ok := replies[0].(int64); !ok || n != 1 {
+		if !exists(t, rc, key) {
 			t.Errorf("CONFIG_DB is missing %s", key)
 		}
 	}
 	for _, m := range members {
-		key := "VLAN_MEMBER|Vlan100|" + m.String()
-		replies, err := rc.Do(ctx, 4, []string{"EXISTS", key})
+		key := "VLAN_MEMBER|Vlan100|" + m.Name
+		if !exists(t, rc, key) {
+			t.Errorf("CONFIG_DB is missing %s", key)
+			continue
+		}
+		replies, err := rc.Do(ctx, 4, []string{"HGET", key, "tagging_mode"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n, ok := replies[0].(int64); !ok || n != 1 {
-			t.Errorf("CONFIG_DB is missing %s", key)
+		if len(replies) == 0 || replies[0] != "untagged" {
+			t.Errorf("%s tagging_mode = %v, want untagged", key, replies[0])
 		}
 	}
-	// And the member ports' addresses are gone.
+	// The member ports' addresses are gone, and with them the bare
+	// router-interface keys: either would keep the ports routed.
 	for _, m := range members {
-		replies, err := rc.Do(ctx, 4, []string{"KEYS", "INTERFACE|" + m.String() + "|*"})
+		replies, err := rc.Do(ctx, 4, []string{"KEYS", "INTERFACE|" + m.Name + "|*"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if arr, ok := replies[0].([]any); ok && len(arr) > 0 {
 			t.Errorf("%s still carries %v after the create", m, arr)
 		}
+		if exists(t, rc, "INTERFACE|"+m.Name) {
+			t.Errorf("%s still has the bare INTERFACE key after the create", m)
+		}
 	}
+
+	// The running config takes the members up: vlanmgrd propagates
+	// them and orchagent creates the bridge ports. Poll until every
+	// member is in APPL_DB.
+	deadline := time.Now().Add(20 * time.Second)
+	var ob vnet.Observed
+	for {
+		ob, err = d.VirtualNetworkState(ctx, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := len(ob.Propagated) == len(members)
+		for _, m := range members {
+			if !slices.Contains(ob.Propagated, m) {
+				all = false
+			}
+		}
+		if all {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("members not propagated after 20 s: %+v", ob)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+
+	// Delete: the reverse plan lands, and the addresses — with the
+	// bare keys — come back.
+	results, err = d.Apply(ctx, vnet.DeletePlan(stored).Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results {
+		if !r.OK || r.Err != nil {
+			t.Fatalf("delete step %s: ok=%v err=%v", r.Step.Kind, r.OK, r.Err)
+		}
+	}
+	for _, key := range []string{
+		"VLAN|Vlan100",
+		"VLAN_INTERFACE|Vlan100",
+		"VLAN_INTERFACE|Vlan100|10.1.100.1/24",
+	} {
+		if exists(t, rc, key) {
+			t.Errorf("CONFIG_DB still holds %s after the delete", key)
+		}
+	}
+	for _, m := range members {
+		if exists(t, rc, "VLAN_MEMBER|Vlan100|"+m.Name) {
+			t.Errorf("CONFIG_DB still holds the member %s after the delete", m)
+		}
+		replies, err := rc.Do(ctx, 4, []string{"KEYS", "INTERFACE|" + m.Name + "|*"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		arr, _ := replies[0].([]any)
+		if len(arr) == 0 {
+			t.Errorf("%s has no address back after the delete", m)
+		}
+		if !exists(t, rc, "INTERFACE|"+m.Name) {
+			t.Errorf("%s has no bare INTERFACE key back after the delete", m)
+		}
+	}
+}
+
+// exists reports whether a CONFIG_DB key is there.
+func exists(t *testing.T, rc *redis.Client, key string) bool {
+	t.Helper()
+	replies, err := rc.Do(context.Background(), 4, []string{"EXISTS", key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, ok := replies[0].(int64)
+	return ok && n == 1
 }

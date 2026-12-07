@@ -166,7 +166,7 @@ func (d *fakeDriver) VirtualNetworkState(ctx context.Context, vid int) (vnet.Obs
 	if err := d.net.check(d.id); err != nil {
 		return vnet.Observed{}, err
 	}
-	return d.net.observed(vid), nil
+	return d.net.observed(d.id, vid), nil
 }
 
 // Addresses returns the routed addresses the fake Device holds, in

@@ -4,11 +4,21 @@ package sonic
 // steps to the switch's CONFIG_DB, in order, and reports one result
 // per step attempted. It stops at the first failure; M4 does not roll
 // back. The keys and shapes are the ones the lab check proved
-// (doc/poc-notes/m4-vlan-check.md, question 3), and the guard on
-// add-member is that check's lesson: a member written onto a routed
-// port half-applies — the key lands in CONFIG_DB and APPL_DB while
-// orchagent never creates the bridge port — so a port that still
-// carries an address fails the step instead.
+// (doc/poc-notes/m4-vlan-check.md, question 3 and its addendum):
+// they carry no device — one Redis is one switch — and the bare keys
+// the CLI maintained matter:
+//
+//   - INTERFACE|<port> (bare) makes the port a router port even with
+//     no address on it, so a member written while it stands
+//     half-applies: the guard on add-member refuses, and
+//     remove-address deletes the bare key with the port's last
+//     address, the CLI's end state.
+//   - VLAN_INTERFACE|Vlan<vid> (bare) is what configures the gateway:
+//     the prefixed key alone never lands. add-gateway writes both,
+//     remove-gateway deletes both.
+//
+// And never "config vlan del": that command crashes in this image
+// after deleting the key (m4-vlan-check.md, question 4).
 
 import (
 	"context"
@@ -21,14 +31,19 @@ import (
 
 func vlanKey(vid int) string { return "VLAN|Vlan" + strconv.Itoa(vid) }
 func memberKey(vid int, port model.InterfaceID) string {
-	return "VLAN_MEMBER|Vlan" + strconv.Itoa(vid) + "|" + port.String()
+	return "VLAN_MEMBER|Vlan" + strconv.Itoa(vid) + "|" + port.Name
 }
 func gatewayKey(vid int, prefix string) string {
 	return "VLAN_INTERFACE|Vlan" + strconv.Itoa(vid) + "|" + prefix
 }
+func gatewayBareKey(vid int) string { return "VLAN_INTERFACE|Vlan" + strconv.Itoa(vid) }
 func addressKey(port model.InterfaceID, prefix string) string {
-	return "INTERFACE|" + port.String() + "|" + prefix
+	return "INTERFACE|" + port.Name + "|" + prefix
 }
+
+// portKey is the bare INTERFACE key: the port's router-interface
+// entry, with no address in it.
+func portKey(port model.InterfaceID) string { return "INTERFACE|" + port.Name }
 
 // Apply writes the steps in order, stopping at the first failure.
 func (d *Driver) Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResult, error) {
@@ -63,16 +78,44 @@ func (d *Driver) applyStep(ctx context.Context, s vnet.Step) error {
 	db := d.dbs.Config
 	switch s.Kind {
 	case vnet.StepRemoveAddress:
-		_, err := d.client.Do(ctx, db, []string{"DEL", addressKey(s.Port, s.Prefix)})
+		if _, err := d.client.Do(ctx, db, []string{"DEL", addressKey(s.Port, s.Prefix)}); err != nil {
+			return err
+		}
+		// The bare INTERFACE key makes the port a router port even
+		// with no address on it (the addendum): when this was the
+		// port's last address, the bare key goes too — the CLI's end
+		// state.
+		replies, err := d.client.Do(ctx, db, []string{"KEYS", "INTERFACE|" + s.Port.Name + "|*"})
+		if err != nil {
+			return err
+		}
+		if keysNonEmpty(replies) {
+			return nil
+		}
+		_, err = d.client.Do(ctx, db, []string{"DEL", portKey(s.Port)})
 		return err
 	case vnet.StepRestoreAddress:
+		// Symmetric with remove: the bare key comes back with the
+		// address (the addendum).
+		if _, err := d.client.Do(ctx, db, []string{"HSET", portKey(s.Port), "NULL", "NULL"}); err != nil {
+			return err
+		}
 		_, err := d.client.Do(ctx, db, []string{"HSET", addressKey(s.Port, s.Prefix), "NULL", "NULL"})
 		return err
 	case vnet.StepCreateVLAN:
 		_, err := d.client.Do(ctx, db, []string{"HSET", vlanKey(s.VLANID), "vlanid", strconv.Itoa(s.VLANID)})
 		return err
 	case vnet.StepAddMember:
-		replies, err := d.client.Do(ctx, db, []string{"KEYS", "INTERFACE|" + s.Port.String() + "|*"})
+		// The guard, twice over: an address on the port, or the bare
+		// router-interface key, and a member written here half-applies.
+		exists, err := d.client.Do(ctx, db, []string{"EXISTS", portKey(s.Port)})
+		if err != nil {
+			return err
+		}
+		if replyInt(exists) == 1 {
+			return fmt.Errorf("%s is still a router interface, a VLAN member on it would half-apply", s.Port)
+		}
+		replies, err := d.client.Do(ctx, db, []string{"KEYS", "INTERFACE|" + s.Port.Name + "|*"})
 		if err != nil {
 			return err
 		}
@@ -85,10 +128,18 @@ func (d *Driver) applyStep(ctx context.Context, s vnet.Step) error {
 		_, err := d.client.Do(ctx, db, []string{"DEL", memberKey(s.VLANID, s.Port)})
 		return err
 	case vnet.StepAddGateway:
+		// The bare key is what configures the gateway; the prefixed
+		// key alone never lands (the addendum).
+		if _, err := d.client.Do(ctx, db, []string{"HSET", gatewayBareKey(s.VLANID), "NULL", "NULL"}); err != nil {
+			return err
+		}
 		_, err := d.client.Do(ctx, db, []string{"HSET", gatewayKey(s.VLANID, s.Prefix), "NULL", "NULL"})
 		return err
 	case vnet.StepRemoveGateway:
-		_, err := d.client.Do(ctx, db, []string{"DEL", gatewayKey(s.VLANID, s.Prefix)})
+		if _, err := d.client.Do(ctx, db, []string{"DEL", gatewayKey(s.VLANID, s.Prefix)}); err != nil {
+			return err
+		}
+		_, err := d.client.Do(ctx, db, []string{"DEL", gatewayBareKey(s.VLANID)})
 		return err
 	case vnet.StepDeleteVLAN:
 		// Not "config vlan del": that command crashes in this image
