@@ -56,6 +56,14 @@ lab-test:
 vn-traffic:
 	./lab/vn-traffic.sh
 
+# The reachability matrix (issue #59): Virtual Networks on two
+# leaves plus a one-member scene, fifteen measured ping cells, and
+# the lab verified back at baseline (make controller-up first; the
+# run cleans up even when a cell fails — a failing cell is data for
+# doc/poc-notes/m4-vlan-matrix.md, not a stopped run).
+vn-matrix:
+	./lab/vn-matrix.sh
+
 # Run the controller against the running lab, with its API on
 # http://localhost:8080 (make topo-up first).
 controller-up:
