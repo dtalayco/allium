@@ -168,15 +168,14 @@ well as inspect for state and metrics).
 If needed, we'll refer to a Device which only supports inspection
 (not control or configuration) as **RO** (read-only).
 
->**TODO**: Be more careful with the terms **driver** and **capability**.
->
->The idea of "driver" is good, but the "capability" model can lead to
->a black hole of administrivia. We need a way to get things to work
->with as little overhead as necessary. Some extensibility will require
->capability negotiation, but the overhead of defining and supporting
->it may drown the initial effort. Adding the terms
->for now, but let's be careful how it gets treated in the initial
->design.
+A standing warning once sat here as a TODO — the capability model can
+become "a black hole of administrivia" that drowns the initial effort.
+It is decided, and the warning stands as the reason: Drivers gain write
+verbs and a connection interface they own (ADR-0003); capabilities stay
+a minimal enumerated trait set grown from real Driver requirements,
+with no negotiation, registry or versioning in v1 (ADR-0004); and what
+Allium assumes about managed Devices is a level-2 claim recorded as a
+running assumptions table (ADR-0005).
 
 To emphasize the fact that Allium is built around a driver model for
 device support, a **Driver** is the Allium component that maps between
