@@ -43,6 +43,7 @@ and the entry here is reduced to a link (see [plan.md](plan.md)).
 | P-24 | Management network and bootstrap | Admission, deployment | Medium | Open |
 | P-25 | Path selection as part of Treatment | Model, compiler | Medium | Open |
 | P-26 | Protocol and header extensibility | Model, drivers, flow identification | Medium | Open |
+| P-28 | Virtual Network as the central abstraction | Model, compiler, UI | High | Open |
 
 ---
 
@@ -415,6 +416,54 @@ which is the kind of administrative overhead P-22 warns against.
 **Leaning.** None yet. A possible path: implement option 1, but
 describe the built-in protocols internally in the option 2 form, so
 that opening the registry later is not a redesign.
+
+### P-28: Virtual Network as the central abstraction
+
+**Context.** The POC's M4 built a Virtual Network as a VLAN with
+members and a gateway on one leaf (`doc/poc-notes/m4-virtual-networks.md`),
+and the reachability matrix (`doc/poc-notes/m4-vlan-matrix.md`)
+showed how quickly the mechanisms compose into behavior none of them
+documents: a VLAN is an L2 domain, yet the leaf routes between its own
+VLAN subnets and the fabric advertises them cross-leaf, so isolation
+is not a property a VLAN gives for free. `background.md` now frames
+the Virtual Network as the abstraction that gives the controller its
+focus, with the realizing mechanisms as realization details — the
+network's `goto`s. Three questions are open, and they block the model,
+the compiler and the UI.
+
+**Question 1: how is a Virtual Network defined?** A named container
+or a predicate-defined set (see P-05); membership semantics
+(interfaces, hosts, POPs); what connectivity claim it makes (L2
+domain, L3 reachability, routing-instance separation); lifecycle and
+delegation. The matrix's data point: a mechanism's semantics are not
+the operator's intent, so the definition must state its semantics
+explicitly rather than inherit them.
+
+**Question 2: how is it rendered?** Realization (intent to per-Device
+mechanisms, capability-dependent; the POC's plan/preview/diff is the
+prototype) and presentation and verification (UI views filtered by
+Virtual Network, heat map, drift and verification reporting). The
+composition model's checkable properties apply only to what can be
+composed, so rendering is where checking lives.
+
+**Question 3: do virtualization types submit to common treatment?**
+Is a Virtual Network a semantic unit with the mechanism chosen per
+Device capability (traits, see P-22), or mechanism-bound (M4's is
+VLAN-backed)? M6 (#66, spanning leaves) suggests the first is
+necessary: the same abstraction realized by an overlay or a VRF. But
+the L2 and L3 boundaries complicate a common treatment: a VLAN is an
+L2 domain plus a switch-virtual interface, a routing instance is an
+L3 table, an encapsulation is L2 over L3. A common treatment must say
+what each does to connectivity semantics versus treatment semantics.
+
+**Alternatives.** For Question 3 specifically: (1) mechanism-bound
+Virtual Networks, one type per mechanism; (2) semantic Virtual
+Networks with the mechanism chosen per Device capability; (3)
+semantic Virtual Networks with a fixed default mechanism per scope and
+explicit overrides.
+
+**Leaning.** None yet. This entry records brainstorming, not a
+direction.
 
 ---
 

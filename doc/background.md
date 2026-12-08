@@ -202,6 +202,36 @@ A **Virtual Network** is a logical Network built on top of another
 Network. It has its own connectivity and Rules, and may, for example,
 be delegated to a Tenant for administration.
 
+The Virtual Network is the abstraction that gives the controller its
+focus. The physical network has to be represented, but most of what
+Allium does on top of it is defining connectivity rules, routing
+rules and treatment within a named, scoped unit — and those are best
+captured by getting the Virtual Network concept right. The mechanisms
+that realize one (a VLAN and a switch-virtual interface here, a
+routing instance there, an encapsulation across the fabric) are the
+network's equivalent of `goto`s. Each works in isolation, but the
+composed behavior lives in no single configuration, and cannot be
+reviewed or checked there. The POC saw this directly
+(`doc/poc-notes/m4-vlan-matrix.md`). A VLAN is an L2 domain, yet a
+leaf routes between its own VLAN subnets and the fabric advertises
+them cross-leaf, so isolation is not a property a VLAN gives for
+free. All locally correct mechanisms, composed into behavior no
+mechanism documents.
+The fix in software was never to remove statements; it was structured
+units whose composition is reviewable. A Virtual Network is the
+candidate unit: a named, scoped declaration of connectivity and
+Rules, whose mechanisms are a realization detail.
+
+Three questions are open on this abstraction (see `proposals.md`,
+P-28). How a Virtual Network is *defined*: a named container or a
+predicate-defined set, and what connectivity and treatment semantics
+it states explicitly rather than inheriting from its mechanisms. How
+it is *rendered*: realized per Device by the compiler, and presented
+and verified in the UI and drift reporting. And whether different
+virtualization types (VLAN, routing instance, encapsulation) submit
+to a *common treatment*: one model and one Driver contract with the
+mechanism chosen per Device capability, or a mechanism-bound concept.
+
 **L2** (Layer 2) and **L3** (Layer 3): See the next section for a
 discussion of routing distribution which is really the important
 matter.  Otherwise, we use L2 and L3 to refer to two other attributes:
