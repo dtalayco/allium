@@ -1119,12 +1119,16 @@ function renderVNetCreate() {
     // shows, not a scroll away (polish pass 1, judge).
     '<label>MEMBER PORTS: click host-facing nodes or wires on the map</label>' +
     '<div class="vn-chips" id="vn-members">' + chips + "</div>" +
+    // The fields start blank (issue #57): a placeholder that reads
+    // as a filled value made PREVIEW fail on a field that looked
+    // done. The gateway's example lives in the label, where it is
+    // plainly instruction and never a value.
     '<label for="vn-name">NAME</label>' +
-    '<input id="vn-name" data-f="name" value="' + esc(c.name) + '" placeholder="blue" autocomplete="off">' +
+    '<input id="vn-name" data-f="name" value="' + esc(c.name) + '" autocomplete="off">' +
     '<label for="vn-vlan">VLAN ID: 0 allocates the smallest free one</label>' +
     '<input id="vn-vlan" data-f="vlanId" value="' + esc(c.vlanId) + '" inputmode="numeric">' +
-    '<label for="vn-gw">GATEWAY (CIDR, optional)</label>' +
-    '<input id="vn-gw" data-f="gateway" value="' + esc(c.gateway) + '" placeholder="10.1.100.1/24" autocomplete="off">' +
+    '<label for="vn-gw">GATEWAY (CIDR, optional, e.g. 10.1.100.1/24)</label>' +
+    '<input id="vn-gw" data-f="gateway" value="' + esc(c.gateway) + '" autocomplete="off">' +
     "</div>" +
     '<div class="vn-actions">' +
     '<button type="button" class="btn" id="vn-store"' + (state.vnetBusy ? " disabled" : "") + ">" +
