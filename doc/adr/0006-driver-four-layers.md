@@ -1,9 +1,10 @@
 # 0006: The Driver's four layers: model, instantiation, access, management
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-09
 - Deciders: drafted from the owner's observation while reviewing
-  #71; approved by the owner with the merge of #71
+  #71: the managed-host questions resolve better once the driver
+  concept is decomposed into layers
 
 ## Context
 

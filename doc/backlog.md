@@ -22,8 +22,8 @@ in `doc/proposals.md` and `doc/adr/`.
 
 1. **#60 hosts as managed Devices.** The host model and lifecycle,
    the host Driver, and the connection interface, on the seam of
-   ADR-0002, ADR-0003 and ADR-0006. The first connection
-   implementation is the root shell.
+   ADR-0002 and ADR-0003, with ADR-0006 (Proposed) as the working
+   layering. The first connection implementation is the root shell.
 2. **#58 host-side VLAN interface at apply.** It goes through #60's
    seam, so the host side previews like the switch side. The
    v6-keep decision comes from the matrix note, and #64 is related.
@@ -71,10 +71,12 @@ in `doc/proposals.md` and `doc/adr/`.
   admission design, and the checks enforce ADR-0005's claim at
   admission.
 
-## Decided ADRs (implementation tracked above)
+## ADR record (implementation tracked above)
 
 - ADR-0001 records architecture decisions. ADR-0002 makes hosts
   Managed Devices. ADR-0003 gives Drivers a connection interface and
   keeps writes step-based. ADR-0004 keeps capability traits minimal.
-  ADR-0005 states the assumptions about managed Devices. ADR-0006
-  defines the Driver's four layers and their schema discipline.
+  ADR-0005 states the assumptions about managed Devices. These five
+  are Accepted.
+- ADR-0006 defines the Driver's four layers and their schema
+  discipline. It stays Proposed until the owner approves it.

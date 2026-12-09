@@ -28,8 +28,9 @@ the repo.*
 - *Design:* Phase 1 (Concepts and Terminology) is mostly done.
   Phase 2 (Requirements) is merged (PR #72): `doc/requirements.md`
   is a numbered, traceable set. The managed-Device seam is merged
-  (PR #71): ADR-0002 through ADR-0006, including the four-layer
-  Driver model and its schema discipline. The Virtual Network framing
+  (PR #71): ADR-0002 through ADR-0005 are Accepted. ADR-0006 carries
+  the four-layer Driver model and its schema discipline, and stays
+  Proposed until the owner approves it. The Virtual Network framing
   is merged (PR #70) and held open as P-28. `doc/backlog.md` maps the
   requirements to tracked work.
 - *Proof of concept:* outlined in [poc.md](poc.md) (Go, in `poc/`,
