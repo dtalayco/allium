@@ -35,15 +35,22 @@ the repo.*
   requirements to tracked work.
 - *Proof of concept:* outlined in [poc.md](poc.md) (Go, in `poc/`,
   against mestery/sonic-lab), built through GitHub issues and pull
-  requests with conventions in `CLAUDE.md`. M0 through M4 are merged;
-  the VLAN reachability matrix (issue #59) is merged and closed. POC
-  work goes through `poc1`: the reviewer merges feature pull requests
-  into it, and the human merges it at milestone gates. The next POC
-  work is the #60 run (hosts as managed Devices), then #58 (host-side
-  VLAN interfaces at apply), on the seam of ADR-0002 and ADR-0003;
-  follow-ups #64 through #68 are filed.
+  requests with conventions in `CLAUDE.md`. M0 through M4 are merged
+  into `main`, and the VLAN reachability matrix (issue #59) is merged
+  and closed. `poc1` served as the POC integration branch from
+  2026-12-04 and merged into `main` on 2026-12-09 (PR #75). It is
+  retired and kept for history. The human names the integration
+  branch of each POC run (`<poc-branch>` in `CLAUDE.md`). The next
+  POC work is the #60 run (hosts as managed Devices), then #58
+  (host-side VLAN interfaces at apply), on the seam of ADR-0002 and
+  ADR-0003; follow-ups #64 through #68 are filed.
 
 **Done recently**
+- Consolidation: `poc1` merged into `main` (PR #75) and retired,
+  kept for history. `CLAUDE.md`'s Working Method is now POC Working
+  Method, with the integration branch parameterized as
+  `<poc-branch>`. `README.md` gains a History section, and
+  `doc/poc.md`'s status and working method are brought in line.
 - `poc.md`: M4 redefined as Virtual Networks: a VLAN with members
   and a gateway on one leaf, configured from the UI, with preview,
   apply and drift reporting. It absorbs the old write-path goal

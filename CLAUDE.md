@@ -22,32 +22,38 @@ Use the glossary's defined terms consistently in code and docs
 Intended / Discovered / Operational State). Code names should match
 them: a `Link` in code is a Link as defined in the docs.
 
-## Working Method
+## POC Working Method
 
-POC work is done by two agents and a human, on an integration branch:
+POC work is done by two agents and a human, on an integration branch
+the human names `<poc-branch>`:
 
-* **`poc-dev`** is the integration branch. All POC feature branches
-  start from it, and all POC pull requests target it.
-* **`main`** changes only when the human merges `poc-dev` into it at
-  the end of a milestone, or merges design-doc work.
+* **`<poc-branch>`** is the POC integration branch. All POC feature
+  branches start from it, and all POC pull requests target it. The
+  human sets it when a POC run starts. `poc1` held this role from
+  2026-12-04 to 2026-12-09 and is retired, kept for history (see the
+  README's History section).
+* **`main`** changes only when the human merges `<poc-branch>` into
+  it at the end of a milestone, or merges design-doc work. The agents
+  never merge into `main`, so when `<poc-branch>` is `main` the human
+  merges the feature pull requests as well.
 
 Roles:
 
 * **Executor.** Takes the lowest-numbered open issue in the current
   milestone, creates a branch `poc/<issue-number>-<short-slug>` from
-  the latest `poc-dev`, implements it, and opens a pull request with
-  base `poc-dev`. The description says `Part of #<issue>` (closing
+  the latest `<poc-branch>`, implements it, and opens a pull request
+  with base `<poc-branch>`. The description says `Part of #<issue>` (closing
   keywords only fire on `main`). It responds to review comments by
   pushing fixes and replying on the pull request. It works on one pull
   request at a time, and starts the next issue only after the current
   one is merged.
-* **Reviewer.** Reviews each open pull request into `poc-dev` for
+* **Reviewer.** Reviews each open pull request into `<poc-branch>` for
   correctness, test coverage, and consistency with `doc/poc.md` and
   the model docs, and posts its findings as pull request comments. It
   does not push commits to the executor's branch. When a pull request
   is ready, it:
-  1. confirms CI is green and the base is `poc-dev`;
-  2. comments `Approved: merging into poc-dev.` (GitHub does not
+  1. confirms CI is green and the base is `<poc-branch>`;
+  2. comments `Approved: merging into <poc-branch>.` (GitHub does not
      allow a formal approval, because both agents use the same
      account);
   3. merges with `gh pr merge <n> --squash --delete-branch`;
@@ -64,11 +70,13 @@ unresolved, and stops reviewing it. The executor waits.
 When every issue in the current milestone is closed:
 
 1. The executor writes the milestone's lessons in `doc/poc-notes/`
-   (one more pull request into `poc-dev`, reviewed and merged as
+   (one more pull request into `<poc-branch>`, reviewed and merged as
    usual).
-2. The executor opens a pull request from `poc-dev` into `main`,
+2. The executor opens a pull request from `<poc-branch>` into `main`,
    titled `[M<n>] Milestone complete`, summarizing what was built,
-   what was learned, and how to demo it.
+   what was learned, and how to demo it. Skip this step when
+   `<poc-branch>` is `main`: the human records the approval on the
+   milestone's closing issue instead.
 3. Both agents **stop**. Neither starts work on the next milestone.
 
 The human reviews and merges that pull request. That merge is the

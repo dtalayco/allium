@@ -6,7 +6,7 @@ on:
       - "poc/**"
       - ".github/workflows/poc.yml"
   push:
-    branches: [main, poc-dev]
+    branches: [main, "poc*"]
     paths:
       - "poc/**"
       - ".github/workflows/poc.yml"
