@@ -1,8 +1,8 @@
 # NNNN: Title of the decision
 
-- **Status:** Accepted | Proposed | Superseded by ADR-NNNN
-- **Date:** YYYY-MM-DD
-- **Deciders:** who decided, and on what basis (owner direction,
+- Status: Accepted | Proposed | Superseded by ADR-NNNN
+- Date: YYYY-MM-DD
+- Deciders: who decided, and on what basis (owner direction,
   discussion, POC evidence)
 
 ## Context

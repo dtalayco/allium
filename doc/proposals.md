@@ -19,7 +19,7 @@ and the entry here is reduced to a link (see [plan.md](plan.md)).
 |---|---|---|---|---|
 | P-01 | Initial target and scope | Requirements, everything | High | Open |
 | P-02 | Circuit switching / optical in scope? | Glossary, model, architecture | Medium | Open |
-| P-03 | Host / edge participation | Model, drivers | High | Open |
+| P-03 | Host / edge participation | Model, drivers | High | Decided (ADR-0002) |
 | P-04 | How intent is expressed | Model, API, UI | High | Open |
 | P-05 | Scope and rule hierarchy semantics | Model, compiler, authz | High | Open |
 | P-06 | Flow identification (packet → flow) | Model, compiler | High | Open |
@@ -38,11 +38,12 @@ and the entry here is reduced to a link (see [plan.md](plan.md)).
 | P-19 | Governance and contribution model | Community | Low | Open |
 | P-20 | Glossary conventions | Docs | Low | Leaning (applied) |
 | P-21 | Allium's role relative to routing protocols | Architecture, drivers | High | Open |
-| P-22 | Capability schema | Model, drivers | Medium | Leaning |
+| P-22 | Capability schema | Model, drivers | Medium | Decided (ADR-0004) |
 | P-23 | Driver / Module integration | Architecture | High | Open |
 | P-24 | Management network and bootstrap | Admission, deployment | Medium | Open |
 | P-25 | Path selection as part of Treatment | Model, compiler | Medium | Open |
 | P-26 | Protocol and header extensibility | Model, drivers, flow identification | Medium | Open |
+| P-27 | What Allium assumes about managed Devices | Model, drivers, deployment | High | Decided (ADR-0005) |
 | P-28 | Virtual Network as the central abstraction | Model, compiler, UI | High | Open |
 
 ---
@@ -109,32 +110,11 @@ goal or a validation case for the Module design?
 
 ### P-03: Host / edge participation
 
-**Context.** One of Allium's distinguishing ideas is to treat hosts,
-NICs and POPs as part of the network so it can deliver end-to-end
-flow treatment. How far does Allium reach into the host?
-
-**Alternatives.**
-
-1. **Model-only.** Hosts appear in the model, populated from LLDP,
-   ARP/ND or an inventory import. Allium configures nothing on them.
-2. **Host agent, read-only.** An agent reports NIC state, counters and
-   flow statistics.
-3. **Host agent, managed.** The agent configures NIC QoS (DSCP/PCP
-   mapping, PFC, DCQCN/ECN parameters) and possibly host-side marking
-   of flows.
-4. **Integrate with the existing host stack.** Rely on existing
-   orchestration (Kubernetes CNI, schedulers) through an API, without
-   an Allium agent.
-
-**Tradeoffs.** Options 2 and 3 give the best end-to-end view and
-control. They also expand the security footprint, operational burden
-and platform matrix (OS, NIC vendor). Option 4 avoids agents but
-depends on what external integrations expose.
-
-**Leaning.** The model treats hosts as first-class from the start
-(option 1). An agent comes later as an optional *driver*, using the
-same driver model as switches, so a host is just another
-device type.
+**Decided 2026-12-07.** See [ADR-0002](adr/0002-hosts-are-managed-devices.md):
+hosts are Managed Devices — first-class in the model from the start,
+controlled through a host Driver whose connection interface takes the
+development root shell now and the Allium agent (#61) later. The
+alternatives and leaning above are superseded by the ADR.
 
 ---
 
@@ -301,52 +281,11 @@ discovery" workflow handles brownfield onboarding.
 
 ### P-22: Capability schema
 
-**Context.** background.md says Devices are strongly typed, with no
-strict type hierarchy, and that Interfaces have a small fixed set of
-attributes plus type-specific ones. An earlier draft called the
-Capability schema "critical" to Allium's success. That claim has been
-withdrawn in favor of a concern running the other way. A full
-capability model, with negotiation, a registry and versioning, can
-become "a black hole of administrivia" that drowns the initial effort
-(see the TODO in background.md). Some extensibility will eventually
-need capability negotiation. The initial schemas should not carry
-that weight.
-
-**Alternatives.**
-
-1. **Fixed, enumerated capability list** (feature flags).
-   - Pros: simple to implement and check.
-   - Cons: can't express parameters or limits (e.g. "8 queues, 2
-     lossless").
-2. **Typed capability records with parameters**, versioned, from a
-   shared registry (e.g. `treatment.queue{count: 8, lossless_max: 2}`).
-   - Pros: expressive enough for compilation decisions.
-   - Cons: registry governance becomes a project process.
-3. **Reuse an existing model** (e.g. OpenConfig YANG and its
-   deviations/features).
-   - Pros: existing vocabulary and tooling.
-   - Cons: describes configuration, not abstract capability. Tied to
-     specific protocols, against the stated goal.
-4. **Composable traits.** A Device type is a set of traits
-   (`forwards-l3`, `marks-dscp`, `lossless-class`, `streams-queue-stats`),
-   each with parameters. No type hierarchy.
-   - Pros: matches background.md's "strongly typed, no strict
-     hierarchy" and handles DPUs and similar devices well.
-   - Cons: needs rules for how traits combine and conflict.
-5. **Minimal and grown from need.** Define only what the first Driver
-   (SONiC) actually needs in order to compile and verify v1 Rules.
-   Add to the schema when a real Driver or use case requires it.
-   - Pros: no up-front governance cost. The schema reflects real
-     requirements.
-   - Cons: risk of an ad hoc schema that needs restructuring later.
-
-**Leaning.** Option 5 for v1, using option 4's shape (traits, no type
-hierarchy) as the direction to grow toward, so that early additions
-don't need restructuring. No capability negotiation, shared registry
-or per-trait versioning in v1. Cover Capabilities in
-`model/overview.md`, and only give them a separate document if they
-outgrow it. Check the minimal schema on paper against a host NIC and a
-DPU, so that it is not SONiC-shaped by accident.
+**Decided 2026-12-07.** See [ADR-0004](adr/0004-minimal-capability-traits.md):
+a minimal enumerated trait set grown from real Driver requirements, no
+negotiation, registry or versioning in v1, checked on paper against a
+host NIC and a DPU so the schema is not SONiC-shaped by accident. The
+alternatives and leaning above are superseded by the ADR.
 
 ### P-25: Path selection as part of Treatment
 
@@ -416,6 +355,15 @@ which is the kind of administrative overhead P-22 warns against.
 **Leaning.** None yet. A possible path: implement option 1, but
 describe the built-in protocols internally in the option 2 form, so
 that opening the registry later is not a redesign.
+
+### P-27: What Allium assumes about managed Devices
+
+**Decided 2026-12-07.** See
+[ADR-0005](adr/0005-assumptions-about-managed-devices.md): the product
+claim is level 2 — a stock device plus standard configuration any
+operator could apply — with lab-only and agent kinds recorded in the
+running assumptions table (`doc/poc-notes/m0-sonic-access.md`) and
+retired one at a time. Drafted in #17.
 
 ### P-28: Virtual Network as the central abstraction
 
