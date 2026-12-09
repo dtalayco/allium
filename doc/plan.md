@@ -10,7 +10,13 @@ Code written early is limited to small, throwaway prototypes that
 answer specific design questions.
 
 Open decisions are tracked in [proposals.md](proposals.md). Each phase
-below lists the proposals it has to resolve before it can finish.
+below lists the proposals it has to resolve before it can finish. A
+decided proposal becomes an **ADR** (Architecture Decision Record) in
+`doc/adr/`: a short, numbered record of one decision with its context,
+decision, consequences and pointers. Once decided, the proposal entry
+reduces to a link to its ADR; see
+[ADR-0001](adr/0001-record-architecture-decisions.md) for the record
+that establishes the practice.
 
 ## Status and Next Steps
 
@@ -19,17 +25,23 @@ machines or ending a work session, so the working context travels with
 the repo.*
 
 **Current phase:** two tracks run in parallel.
-- *Design:* Phase 1 (Concepts and Terminology) is mostly done. Phase 2
-  (Requirements) is next.
+- *Design:* Phase 1 (Concepts and Terminology) is mostly done.
+  Phase 2 (Requirements) is drafted: `doc/requirements.md` is now a
+  numbered, traceable set on branch `design/phase2-requirements`
+  (PR stacked on #71). The managed-Device seam is decided:
+  ADR-0002 through ADR-0005, on branch `design/managed-device-seam`
+  (PR #71, under review). The Virtual Network as the controller's
+  central abstraction is framed in `background.md` and held open as
+  P-28 (PR #70, merged).
 - *Proof of concept:* outlined in [poc.md](poc.md) (Go, in `poc/`,
-  against mestery/sonic-lab). It is built by an executor agent and a
-  reviewer agent, coordinated through GitHub issues and pull requests,
-  with conventions in `CLAUDE.md`. M0 and M1 are done; M2
-  (telemetry) is next. POC work now goes through the `poc-dev`
-  integration branch: the reviewer merges feature pull requests into
-  it, and the human merges `poc-dev` into `main` at each milestone
-  gate. The POC absorbs the SONiC southbound and composition-check spikes from
-  Phase 6.
+  against mestery/sonic-lab), built through GitHub issues and pull
+  requests with conventions in `CLAUDE.md`. M0 through M4 are merged;
+  the VLAN reachability matrix (issue #59) is merged and closed. POC
+  work goes through `poc1`: the reviewer merges feature pull requests
+  into it, and the human merges it at milestone gates. The next POC
+  work is #60 (hosts as managed Devices) and #58 (host-side VLAN
+  interfaces at apply) on the seam of ADR-0002 and ADR-0003;
+  follow-ups #64 through #68 are filed.
 
 **Done recently**
 - `poc.md`: M4 redefined as Virtual Networks: a VLAN with members
@@ -81,16 +93,19 @@ the repo.*
   of subsystem designs.
 
 **Next actions**
-0. POC: restart the executor and reviewer agents on `poc-dev` for M2
-   (see CLAUDE.md).
-1. Review the draft of `model/composition.md` (Phase 1). Its key
-   claims are that many end-to-end properties decompose into local
-   checks plus link contracts, and that Treatment grows from the
-   projections that checks need.
-2. Write the prior-art section (Phase 1).
-3. Make the first decisions: P-01, P-03, P-04, P-05, P-21, then P-23.
-4. Draft personas and use cases for `requirements.md` (Phase 2).
-5. Phase 0 housekeeping: README, CONTRIBUTING, `doc/adr/` template.
+0. Owner reviews PR #71 (the seam ADRs); on merge, rebase
+   `design/phase2-requirements` onto main.
+1. Phase 2: review the drafted requirements; settle personas and use
+   cases; then the backlog of features they imply.
+2. POC: #60 (host Driver + connection interface) then #58 (host-side
+   VLAN interfaces at apply), through the seam of ADR-0002 and
+   ADR-0003.
+3. Phase 1 leftovers: review `model/composition.md`; the prior-art
+   section.
+4. Make the next decisions: P-01, P-04, P-05, P-21, then P-23; P-28
+   when the Virtual Network framing is ready to settle.
+5. Phase 0 housekeeping: README, CONTRIBUTING; issue templates.
+   (`doc/adr/` template and ADR-0001 landed with PR #70.)
 
 **Resuming with an AI assistant:** for design work, start with "Read
 doc/plan.md (especially this section), doc/proposals.md and
