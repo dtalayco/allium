@@ -52,11 +52,16 @@ implementation behind the same interface, not a rewrite.
   become the Driver's behavior.
 - The agent's auth and functional boundaries (#61) remain a later
   decision. This ADR fixes the seam it plugs into.
+- ADR-0006 places this lifecycle on the management spectrum: managed
+  means the controller executes functions beyond the read-only rung,
+  and RO is that rung.
 
 ## Pointers
 
 - #60 (hosts as managed Devices), #58 (the first feature needing host
   writes), #61 (the agent), P-03 (host / edge participation)
+- ADR-0006 (the Driver's four layers: model, instantiation, access,
+  management)
 - `poc/internal/driver/driver.go` (the contract this extends),
   `poc/lab/vn-readdress.sh` (the patterns carried over),
   `doc/poc-notes/m4-vlan-matrix.md` (what a host needs at apply and

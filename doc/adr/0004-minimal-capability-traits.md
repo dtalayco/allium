@@ -49,6 +49,9 @@ from device types.
   `model/capabilities.md` (plan.md's proposed document set already
   allows for that).
 - P-22's entry reduces to this ADR.
+- ADR-0006 intersects traits with the access envelope: a trait absent
+  means the Device cannot; an access that cannot reach the function is
+  an envelope limit, not a trait.
 
 ## Pointers
 
@@ -58,3 +61,5 @@ from device types.
 - `poc/internal/driver/driver.go` (the verbs the traits enumerate),
   `doc/adr/0003-driver-connection-interface.md` (steps planned from
   traits)
+- ADR-0006 (the Driver's four layers; traits intersect the access
+  envelope)

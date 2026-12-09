@@ -43,6 +43,11 @@ An operation a Driver does not implement returns `ErrUnsupported`, the
 rule the contract already carries. Capability data (ADR-0004) is what
 tells the core which steps to plan.
 
+ADR-0006 places this interface at layer 3 of the Driver's four layers,
+and the step-based writes at layer 4's exercise mechanism. There,
+`ErrUnsupported` gains its three-way reason: trait absent, outside the
+access envelope, or below the exercised management rung.
+
 ## Consequences
 
 - #60 defines the host Driver against this contract, with the root
@@ -62,6 +67,7 @@ tells the core which steps to plan.
 
 - #60 (the seam), #58 (the first host steps), #61 (the later
   connection implementation), P-11, P-12, P-23
+- ADR-0006 (the Driver's four layers; this interface is layer 3)
 - `poc/internal/driver/driver.go`, `poc/internal/driver/sonic/sonic.go`
   (the hard-wired connection today),
   `poc/internal/driver/sonic/apply.go` (the step-based write),
