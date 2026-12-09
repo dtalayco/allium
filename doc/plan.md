@@ -26,21 +26,21 @@ the repo.*
 
 **Current phase:** two tracks run in parallel.
 - *Design:* Phase 1 (Concepts and Terminology) is mostly done.
-  Phase 2 (Requirements) is drafted: `doc/requirements.md` is now a
-  numbered, traceable set on branch `design/phase2-requirements`
-  (PR stacked on #71). The managed-Device seam is decided:
-  ADR-0002 through ADR-0005, on branch `design/managed-device-seam`
-  (PR #71, under review). The Virtual Network as the controller's
-  central abstraction is framed in `background.md` and held open as
-  P-28 (PR #70, merged).
+  Phase 2 (Requirements) is merged (PR #72): `doc/requirements.md`
+  is a numbered, traceable set. The managed-Device seam is merged
+  (PR #71): ADR-0002 through ADR-0005 are Accepted. ADR-0006 carries
+  the four-layer Driver model and its schema discipline, and stays
+  Proposed until the owner approves it. The Virtual Network framing
+  is merged (PR #70) and held open as P-28. `doc/backlog.md` maps the
+  requirements to tracked work.
 - *Proof of concept:* outlined in [poc.md](poc.md) (Go, in `poc/`,
   against mestery/sonic-lab), built through GitHub issues and pull
   requests with conventions in `CLAUDE.md`. M0 through M4 are merged;
   the VLAN reachability matrix (issue #59) is merged and closed. POC
   work goes through `poc1`: the reviewer merges feature pull requests
   into it, and the human merges it at milestone gates. The next POC
-  work is #60 (hosts as managed Devices) and #58 (host-side VLAN
-  interfaces at apply) on the seam of ADR-0002 and ADR-0003;
+  work is the #60 run (hosts as managed Devices), then #58 (host-side
+  VLAN interfaces at apply), on the seam of ADR-0002 and ADR-0003;
   follow-ups #64 through #68 are filed.
 
 **Done recently**
