@@ -10,6 +10,8 @@ A POC is in progress.
 
 ## History
 
+### 0.2: POC1. December 2026
+
 The proof of concept ran from 2026-11-30 to 2026-12-09. A Go
 controller was built in `poc/` against the
 [mestery/sonic-lab](https://github.com/mestery/sonic-lab) fabric, one
@@ -27,4 +29,12 @@ milestone, plus the matrix evidence), [verify/ledger.tsv](verify/ledger.tsv)
 and the closed issues and merged pull requests. What the POC taught
 the design is recorded in [doc/adr/](doc/adr/) and
 [doc/proposals.md](doc/proposals.md).
+
+### 0.1: Concept and Goals Started. November 2026
+
+Allium began on 2026-11-16 as a design effort. The repo started with
+doc skeletons, and `doc/background.md` grew the thesis, the
+terminology and the goal: an open source network controller with
+clean abstractions, focused first on SONiC switches. The design
+documents in `doc/` remain the source of the project's direction.
 
