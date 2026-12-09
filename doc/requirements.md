@@ -2,7 +2,7 @@
 
 ## Overview
 
-Allium is an open source network controller for SONiC switches, with
+Allium is an open source network controller for SONiC switches with
 a focus on clean abstractions independent of specific protocols and
 implementations of them. The architecture supports a driver-like
 model for adding support for new devices that support these

@@ -7,8 +7,9 @@ gives the context, the alternatives and their tradeoffs, and, where
 there is one, a current *leaning*. A leaning is only a starting point
 for discussion. It is not a decision.
 
-Once a proposal is decided, it is recorded as an ADR in `doc/adr/`
-and the entry here is reduced to a link (see [plan.md](plan.md)).
+Once a proposal is decided, it is recorded as an **ADR** (Architecture
+Decision Record) in `doc/adr/`, and the entry here is reduced to a link
+(see [plan.md](plan.md)).
 
 **Status values:** *Open* (not yet discussed), *Discussing*, *Leaning*
 (tentative direction), *Decided* (moved to an ADR).

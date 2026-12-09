@@ -10,7 +10,13 @@ Code written early is limited to small, throwaway prototypes that
 answer specific design questions.
 
 Open decisions are tracked in [proposals.md](proposals.md). Each phase
-below lists the proposals it has to resolve before it can finish.
+below lists the proposals it has to resolve before it can finish. A
+decided proposal becomes an **ADR** (Architecture Decision Record) in
+`doc/adr/`: a short, numbered record of one decision with its context,
+decision, consequences and pointers. Once decided, the proposal entry
+reduces to a link to its ADR; see
+[ADR-0001](adr/0001-record-architecture-decisions.md) for the record
+that establishes the practice.
 
 ## Status and Next Steps
 
