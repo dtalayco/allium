@@ -20,7 +20,7 @@ that establishes the practice.
 
 ## Status and Next Steps
 
-*Last updated: 2026-11-30. Update this section before switching
+*Last updated: 2026-12-09. Update this section before switching
 machines or ending a work session, so the working context travels with
 the repo.*
 
@@ -32,7 +32,8 @@ the repo.*
   the four-layer Driver model and its schema discipline, and stays
   Proposed until the owner approves it. The Virtual Network framing
   is merged (PR #70) and held open as P-28. `doc/backlog.md` maps the
-  requirements to tracked work.
+  requirements to tracked work (PR #73), and `doc/glossary.md` gives
+  short standalone definitions of the terms (PR #74).
 - *Proof of concept:* outlined in [poc.md](poc.md) (Go, in `poc/`,
   against mestery/sonic-lab), built through GitHub issues and pull
   requests with conventions in `CLAUDE.md`. M0 through M4 are merged
@@ -45,51 +46,26 @@ the repo.*
   (host-side VLAN interfaces at apply), on the seam of ADR-0002 and
   ADR-0003; follow-ups #64 through #68 are filed.
 
-**Done recently**
+**Done recently** (older entries are in the git history)
+- `plan.md`: this section and "Where the Docs Stand Today" refreshed
+  for the state after the consolidation.
 - Consolidation: `poc1` merged into `main` (PR #75) and retired,
-  kept for history. `CLAUDE.md`'s Working Method is now POC Working
-  Method, with the integration branch parameterized as
+  kept for history (PR #76). `CLAUDE.md`'s Working Method is now POC
+  Working Method, with the integration branch parameterized as
   `<poc-branch>`. `README.md` gains a History section, and
   `doc/poc.md`'s status and working method are brought in line.
-- `poc.md`: M4 redefined as Virtual Networks: a VLAN with members
-  and a gateway on one leaf, configured from the UI, with preview,
-  apply and drift reporting. It absorbs the old write-path goal
-  (G-8). M6 added as a candidate for Virtual Networks that span
-  leaves.
-- `poc.md`: POC outline, goals (heat map as the sample application),
-  milestones M0–M5 and the agent working method. `CLAUDE.md` added.
-- `model/composition.md`: first draft of the composition model
-  (device functions, bidirectional Links, traces, four classes of
-  checkable properties, three worked examples).
-- `background.md`:
-  - Thesis restated: correct behavior depends on the combined
-    operation of many devices. Allium's job is first to establish and
-    verify consistency of state, then to anticipate Emergent Behavior
-    where possible and detect and respond to it where not.
-  - New section "Emergent Behavior in Networks", with examples grouped
-    by mechanism and the anticipate / detect / respond framing.
-  - TODO added on Drivers and Capabilities: the capability model must
-    not weigh down the initial design. The "Capability schema is
-    critical" statement was removed.
-  - Marking paragraph: bespoke protocols (P4, SmartNICs) and the
-    Wireshark dissector model as a reference for protocol
-    extensibility.
-- `testing.md`: skeleton test strategy added.
-- `proposals.md`:
-  - P-22 lowered to Medium, with the leaning "minimal and grown from
-    need" (no negotiation, registry or versioning in v1).
-  - P-07 notes that it depends on the Driver model.
-  - P-25 links load balancing to Emergent Behavior (ECMP
-    polarization).
-  - New P-26 (protocol and header extensibility, using the Wireshark
-    dissector model as a reference).
-- `plan.md`: decided not to formalize Treatment yet. The Phase 1
-  formalization is narrowed to the composition structure with
-  Treatment left opaque. Capabilities are de-emphasized.
-- `architecture.md`: started, with the Driver/Module split, example
-  modules and "The naming of cats".
-- `proposals.md`: P-21–P-25 added. P-02, P-13 and P-20 revised.
-- `plan.md`: updated for the above.
+- POC M3 and M4 landed with their notes in `doc/poc-notes/`: the
+  live link heat map (M3), Virtual Networks on one leaf with
+  preview, apply, delete and drift reporting (M4), and the VLAN
+  reachability matrix with its evidence (#59, PR #63).
+- `glossary.md` added (PR #74). `backlog.md` added (PR #73).
+- `requirements.md` rewritten as a numbered set: personas, use cases
+  with POC status, `R-xxx` and `NFR-xxx` requirements, non-goals and
+  a table of the proposals each depends on (PR #72).
+- The managed-Device seam: ADR-0002 to ADR-0005 Accepted, ADR-0006
+  Proposed (PR #71). P-03, P-22 and P-27 are decided by them.
+- The Virtual Network framing in `background.md` and P-28; the
+  `doc/adr/` template and ADR-0001 (PR #70).
 
 **In progress / open threads**
 - Whether "Intension" in `design.md` is intentional (P-20).
@@ -100,10 +76,10 @@ the repo.*
   of subsystem designs.
 
 **Next actions**
-0. Owner reviews PR #71 (the seam ADRs); on merge, rebase
-   `design/phase2-requirements` onto main.
-1. Phase 2: review the drafted requirements; settle personas and use
-   cases; then the backlog of features they imply.
+0. Owner decides ADR-0006 (the Driver's four layers): accept it, or
+   send it back with changes.
+1. Phase 2: review the drafted requirements and the backlog; settle
+   the personas and use cases.
 2. POC: #60 (host Driver + connection interface) then #58 (host-side
    VLAN interfaces at apply), through the seam of ADR-0002 and
    ADR-0003.
@@ -111,8 +87,8 @@ the repo.*
    section.
 4. Make the next decisions: P-01, P-04, P-05, P-21, then P-23; P-28
    when the Virtual Network framing is ready to settle.
-5. Phase 0 housekeeping: README, CONTRIBUTING; issue templates.
-   (`doc/adr/` template and ADR-0001 landed with PR #70.)
+5. Phase 0 housekeeping: README vision and links, CONTRIBUTING,
+   issue templates.
 
 **Resuming with an AI assistant:** for design work, start with "Read
 doc/plan.md (especially this section), doc/proposals.md and
@@ -126,11 +102,19 @@ its role.
 
 | Document | State | Strongest content |
 |---|---|---|
-| `README.md` | Placeholder | — |
-| `doc/background.md` | Thesis plus a concept-driven glossary | Thesis: correct behavior = consistency of state across devices; the "partial map" view of packets → treatment |
-| `doc/requirements.md` | Outline with some prose | Edge/host-inclusive abstraction for AI deployments; hierarchical rules; performance transparency |
+| `README.md` | Short pitch plus a History section | The record of each phase (0.1 concept, 0.2 POC1) with pointers to the findings |
+| `doc/background.md` | Thesis, Emergent Behavior, concepts and defined terms | Thesis: correct behavior = consistency of state across devices; Emergent Behavior; the Virtual Network as the central abstraction |
+| `doc/glossary.md` | Complete for the terms in use | Short standalone definitions, consistent across the docs |
+| `doc/model/composition.md` | First draft | Device functions, Links, traces; what can be checked where; three worked properties |
+| `doc/requirements.md` | Numbered draft, awaiting review | Personas, use cases with POC status, `R-xxx` and `NFR-xxx`, non-goals, proposal dependencies |
+| `doc/backlog.md` | Current | Each requirement area mapped to an issue, proposal, ADR or shipped POC work |
+| `doc/proposals.md` | 28 entries; P-03, P-22, P-27 decided | Context, alternatives and leanings for each open decision |
+| `doc/adr/` | ADR-0001 to ADR-0005 Accepted; ADR-0006 Proposed | The managed-Device seam: hosts as Devices, the Driver connection interface, minimal traits, assumptions |
+| `doc/poc.md` | M0–M4 built; M5, M6 planned | POC goals, milestones and the agent working method |
+| `doc/poc-notes/` | One note per milestone, M0–M4, plus the matrix | Measured findings from the lab, and what each milestone taught the design |
 | `doc/architecture.md` | Early outline | Drivers vs. Modules split; example modules; naming of device instances |
 | `doc/design.md` | Headings only | Section list gives a reasonable design outline |
+| `doc/testing.md` | Skeleton | Unit tests, simulation in sonic-lab, CI on pull requests |
 
 ### Core ideas already present (to preserve and develop)
 
@@ -182,9 +166,6 @@ its role.
     see P-25).
   - Management network and bootstrap (deferred to a separate document;
     see P-24).
-  - TODO on Drivers and Capabilities: the capability model can turn
-    into a black hole of administrivia, and it must not weigh down
-    the initial design (see P-22).
   - "Treatment" is defined only informally, as what a Device does to
     a packet. That is deliberate for now (see Phase 1).
 - **architecture.md**
@@ -192,21 +173,15 @@ its role.
   - The circuit switching module implies more circuit-switching scope
     than P-02 currently leans toward.
   - "The naming of cats" needs an identifier scheme (see P-13).
-- **requirements.md**
-  - No personas or use cases. It does not say who operates Allium or
-    what deployment it targets: a single AI cluster, a multi-tenant
-    data center, or a campus.
-  - No non-functional requirements: scale (number of devices,
-    interfaces, flows), convergence time, controller HA targets, or
-    behavior when the controller is unavailable.
-  - No non-goals. Two examples of things to rule in or out: circuit
-    switching and optical, and WAN.
-  - The Lifecycles section is empty.
-  - "Rules" points at a definition of scope that does not exist yet.
-  - Requirements and design are mixed together. The Device access
-    model section, for example, already picks ssh.
-  - The requirements are not numbered, so later documents cannot trace
-    back to them.
+- **requirements.md:** the first-round gaps were addressed in PR #72:
+  personas, use cases, numbered functional and non-functional
+  requirements, non-goals, lifecycles, and a table of the proposals
+  each requirement depends on. Still open:
+  - The set is a draft awaiting the owner's review.
+  - The deployment target and v1 scale numbers wait on P-01
+    (NFR-002).
+  - Rules still point at a definition of scope that does not exist
+    yet (P-05).
 - **design.md**
   - Overlaps with architecture.md. Proposed split: architecture.md
     covers the component structure; design.md becomes an index of
@@ -233,8 +208,10 @@ GOVERNANCE.md              Decision-making, maintainers (later)
 doc/
   plan.md                  This document
   proposals.md             Open decision points (index + summaries)
-  background.md            Terminology & concepts (glossary)
+  background.md            Terminology & concepts
+  glossary.md              Short standalone definitions of terms
   requirements.md          Numbered requirements, use cases, non-goals
+  backlog.md               Requirements mapped to tracked work
   model/
     overview.md            The Allium abstraction/information model
     composition.md         Device functions, traces, what is checkable where
@@ -255,6 +232,8 @@ doc/
     telemetry.md           Collection, storage, SLO evaluation, alerting
     security.md            Authn/authz, delegation, device trust
   adr/                     Accepted decisions (one file per decision)
+  poc.md                   Proof of concept: goals, milestones, method
+  poc-notes/               What each POC milestone taught
 ```
 
 **Decision workflow:** a decision point starts as an entry in
@@ -276,7 +255,7 @@ Goal: make it easy for others to understand the project and contribute.
       ("design phase") and links to the docs.
 - [ ] Add `CONTRIBUTING.md` covering the doc review process, the
       proposal → ADR workflow, and DCO or CLA (see P-19).
-- [ ] Create `doc/adr/` with a template and ADR-0001, "Record
+- [x] Create `doc/adr/` with a template and ADR-0001, "Record
       architecture decisions".
 - [ ] Set up issue templates for the *proposal*, *question* and
       *doc bug* types.
