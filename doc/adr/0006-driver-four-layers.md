@@ -71,6 +71,59 @@ and declares the management rung set as an allow-list. Unprivileged
 ssh is the same shape without an agent. The agent is therefore not
 merely a transport swap: it moves layer 3 and layer 4 together.
 
+## Schemas: typing, extensibility and portability
+
+The owner's review of #71 raised where and how schemas come into
+play, and the complexity they push upward when typing outruns its
+use. The discussion settled four points, recorded here so the layers
+are not implemented with the wrong schema discipline.
+
+**A schema earns its complexity where something consumes it.** Typed
+keys pay for themselves when a check runs, a compiler plans, or a
+reconciler compares field by field. Where there is no consumer,
+typing is ceremony, and ceremony is a chore with questionable
+returns. The POC lived this: the vnet model is typed because preview,
+apply and verification consume every field, while `topology.yml` and
+`addressing.txt` stayed loose free-form because humans author them and
+scripts parse them. The rule that follows: name the consumer before
+typing a schema key.
+
+**Schemas attach per layer, not per type.** The model layer carries a
+small fixed-core schema: interfaces with admin state, oper state and
+counters, links, and addresses; `background.md` already sketches it.
+The instantiation layer carries a loose tail of practical detail that
+discovery owns: MTU, speed, VLAN membership, LLDP names. The access
+layer carries envelope descriptions; a gNMI schema is a schema on the
+access side. The management layer carries the rung vocabulary from
+traits, not a schema. A full schema per device type was considered and
+rejected: every type would need a definition, which is P-22's
+administrivia warning reappearing at the schema level. Types
+contribute tails, and traits carry type-level capability statements.
+
+**Model schemas grow only on demand; instance tails grow free.** The
+evolution from model to instance must not couple the two. Practical
+detail discovered on a device lands in the instantiation tail and
+never forces the model schema to grow, or the model accretes every
+field any device happens to have. The model schema grows only when a
+consumer demands a field: a check that cannot run, a compile step that
+cannot plan, a reconciliation that cannot compare.
+
+**The question is whether and how Allium can reason about networks.**
+The Thesis's jobs, anticipating, detecting and responding to emergent
+behavior and verifying consistency, all consume schemas: composition
+checks consume the model core, drift consumes intended versus observed
+field by field, admission consumes assumptions, and the compiler
+consumes intent. The practical side of reasoning is portable driver
+code. A driver is portable when it speaks the layer contracts: the
+model core schema, the instantiation tail convention, the access
+envelope and the management rungs. A driver that drags its own fully
+typed device schema does not travel; the next device type gets its own
+schema and the reasoning machinery stops spanning devices. With
+per-layer schemas a new device type is a tail plus trait statements,
+and the checks, the compiler and the reconciler keep working against
+the fixed core. Portability is what lets one set of reasoning
+machinery serve every Device.
+
 ## Consequences
 
 - ADR-0002's lifecycle reads against layer 4: "managed" means the
@@ -90,6 +143,11 @@ merely a transport swap: it moves layer 3 and layer 4 together.
   first.
 - R-026's `ErrUnsupported` gains the three-way reason; the
   requirements stay consistent as written.
+- Before typing a schema key, name its consumer. Typing without a
+  consumer is ceremony, and the layers do not do it.
+- A new device type is a tail plus trait statements, not a new schema.
+  The reasoning machinery keeps working against the fixed core, which
+  is what makes driver code portable.
 
 ## Pointers
 
@@ -97,5 +155,9 @@ merely a transport swap: it moves layer 3 and layer 4 together.
 - ADR-0002 (hosts are Managed Devices), ADR-0003 (connection
   interface), ADR-0004 (capability traits)
 - P-11, P-12, #58, #60, #61
+- The schema discussion in the #71 review, 2026-12-09
+- P-22 (the administrivia warning, at the schema level)
+- `model/overview.md` (Phase 3) will carry the schema detail this
+  section settles
 - `background.md`, "Devices and Interfaces" (strongly typed, no
   strict hierarchy)
