@@ -31,6 +31,10 @@ import (
 //	  - a: spine1:Ethernet0
 //	    b: leaf1:Ethernet0
 //	    up: false          # optional; default true
+//	traffic:             # optional; flows Network.Run sends continuously
+//	  - from: leaf1:Ethernet0
+//	    bps: 630000        # bits per second, sent out of `from`
+//	    pps: 45            # optional; default 1400-byte packets
 type fixture struct {
 	Defaults struct {
 		SpeedBps uint64 `yaml:"speed_bps"`
@@ -50,6 +54,11 @@ type fixture struct {
 		B  string `yaml:"b"`
 		Up *bool  `yaml:"up"`
 	} `yaml:"links"`
+	Traffic []struct {
+		From string  `yaml:"from"`
+		Bps  uint64  `yaml:"bps"`
+		Pps  *uint64 `yaml:"pps"`
+	} `yaml:"traffic"`
 }
 
 // LoadFile reads a Network from a YAML fixture file.
@@ -127,6 +136,24 @@ func Load(r io.Reader) (*Network, error) {
 			if err := n.SetLinkUp(l, false); err != nil {
 				return nil, fmt.Errorf("link %d: %w", i, err)
 			}
+		}
+	}
+	for i, ft := range f.Traffic {
+		from, err := parseInterfaceID(ft.From)
+		if err != nil {
+			return nil, fmt.Errorf("traffic %d: %w", i, err)
+		}
+		if ft.Bps == 0 {
+			return nil, fmt.Errorf("traffic %d: bps must be greater than zero", i)
+		}
+		var pps uint64
+		if ft.Pps != nil {
+			pps = *ft.Pps
+		} else {
+			pps = ft.Bps / (8 * 1400) // 1400-byte packets
+		}
+		if err := n.SetTraffic(from, ft.Bps, pps); err != nil {
+			return nil, fmt.Errorf("traffic %d: %w", i, err)
 		}
 	}
 	return n, nil

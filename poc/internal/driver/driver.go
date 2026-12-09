@@ -9,7 +9,9 @@
 //
 // The interface covers what POC milestones M1 and M2 need: listing
 // Interfaces with their state, listing LLDP neighbors, and reading
-// Interface counters. It is read-only for now.
+// Interface counters. M4 added the write path: Apply writes one
+// Virtual Network plan's steps to the Device, in order, and reports
+// per-step results (issue #46).
 package driver
 
 import (
@@ -17,6 +19,7 @@ import (
 	"errors"
 
 	"github.com/dtalayco/allium/poc/internal/model"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
 // Driver gives access to one Device.
@@ -51,6 +54,24 @@ type Driver interface {
 	// Counters returns a counter sample for each Interface, keyed by
 	// Interface name. Each sample's Time is when it was read.
 	Counters(ctx context.Context) (map[string]model.Counters, error)
+
+	// Addresses returns the routed addresses the Device holds, keyed
+	// by Interface name and sorted within each name. A port with no
+	// address is absent. A Virtual Network's create reads this to
+	// plan the addresses its member ports give up (issue #48).
+	Addresses(ctx context.Context) (map[string][]string, error)
+
+	// VirtualNetworkState returns what the Device reports about one
+	// VLAN: the CONFIG_DB keys it holds, and the members its running
+	// config has taken up (issue #47).
+	VirtualNetworkState(ctx context.Context, vid int) (vnet.Observed, error)
+
+	// Apply writes the plan's steps to the Device in the order given
+	// and reports one result per step attempted. It stops at the
+	// first failure: the steps after it are not attempted and carry
+	// no result. M4 does not roll back (issue #46); the results say
+	// what landed. A step for another Device fails that step.
+	Apply(ctx context.Context, steps []vnet.Step) ([]vnet.StepResult, error)
 
 	// Close releases any resources the Driver holds. After Close,
 	// other methods (except Device) return an error wrapping

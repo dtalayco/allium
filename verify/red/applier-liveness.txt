@@ -1,0 +1,12 @@
+# made by 100x verify mutate
+# command: cd poc && go test ./internal/driver/sonic/ -run TestPropertySystemLiveness -count=1
+# defect: poc/internal/driver/sonic/apply.go:81 edit: if err := d.applyStep(callCtx, s); err != nil { becomes if err := d.applyStep(callCtx, s); err != nil && false {
+# exit: 1
+# digest: 2baded42453b6183
+FAIL  applier-liveness. a planted defect made the check fail at poc/internal/driver/sonic/apply.go:81: edit: if err := d.applyStep(callCtx, s); err != nil { becomes if err := d.applyStep(callCtx, s); err != nil && false { (exit 1)
+--- FAIL: TestPropertySystemLiveness (18.04s)
+    applier_property_test.go:404: failCmd "DEL": 7 results, want 1
+    applier_property_test.go:404: failCmd "HSET": 7 results, want 5
+FAIL
+FAIL	github.com/dtalayco/allium/poc/internal/driver/sonic	18.204s
+FAIL

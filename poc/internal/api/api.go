@@ -8,13 +8,16 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dtalayco/allium/poc/internal/discovery"
+	"github.com/dtalayco/allium/poc/internal/driver"
 	"github.com/dtalayco/allium/poc/internal/intent"
 	"github.com/dtalayco/allium/poc/internal/model"
 	"github.com/dtalayco/allium/poc/internal/poller"
 	"github.com/dtalayco/allium/poc/internal/telemetry"
+	"github.com/dtalayco/allium/poc/internal/vnet"
 )
 
 // Source supplies the Snapshot to serve. *poller.Poller is a Source.
@@ -47,6 +50,10 @@ type Config struct {
 	// no rates, and histories are empty.
 	Counters Counters
 
+	// Intended is the sonic-lab topology, for GET /attachments. Nil
+	// means there is no Intended topology: /attachments is empty.
+	Intended *intent.SonicLab
+
 	// RatesInterval is how often the event stream sends rates. Zero
 	// means DefaultRatesInterval.
 	RatesInterval time.Duration
@@ -63,6 +70,17 @@ type Config struct {
 
 	// Logger receives encoding errors. Nil means slog.Default().
 	Logger *slog.Logger
+
+	// VNet is the Virtual Network store the /virtual-networks
+	// endpoints serve (issue #48). Nil means the API serves no
+	// Virtual Networks: those paths report no such endpoint.
+	VNet *vnet.Store
+
+	// Drivers returns the Driver for one of a Virtual Network's
+	// Devices. Required when VNet is set: create reads the Device's
+	// addresses through it, apply writes through it, and each pass
+	// verifies through it.
+	Drivers func(model.DeviceID) (driver.Driver, bool)
 }
 
 // Defaults for Config.
@@ -77,6 +95,8 @@ const (
 type Server struct {
 	src      Source
 	counters Counters
+	intended *intent.SonicLab
+	vnet     *vnet.Store
 	cfg      Config
 	log      *slog.Logger
 	mux      *http.ServeMux
@@ -100,7 +120,7 @@ func New(cfg Config) *Server {
 	if cfg.KeepAlive <= 0 {
 		cfg.KeepAlive = DefaultKeepAlive
 	}
-	s := &Server{src: cfg.Source, counters: cfg.Counters, cfg: cfg, log: cfg.Logger, hub: newHub()}
+	s := &Server{src: cfg.Source, counters: cfg.Counters, intended: cfg.Intended, vnet: cfg.VNet, cfg: cfg, log: cfg.Logger, hub: newHub()}
 	mux := http.NewServeMux()
 	s.mux = mux
 	mux.HandleFunc("GET /api/v1/devices", s.snap(s.devices))
@@ -108,9 +128,18 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /api/v1/devices/{name}/interfaces/{iface}/history", s.snap(s.history))
 	mux.HandleFunc("GET /api/v1/links", s.snap(s.links))
 	mux.HandleFunc("GET /api/v1/diff", s.snap(s.diff))
+	mux.HandleFunc("GET /api/v1/attachments", s.attachments)
 	mux.HandleFunc("GET /api/v1/events", s.events)
-	// Everything else under /api/ gets a JSON error. The API is
-	// read-only, so a method other than GET is never allowed.
+	if s.vnet != nil {
+		mux.HandleFunc("GET /api/v1/virtual-networks", s.vnetList)
+		mux.HandleFunc("POST /api/v1/virtual-networks", s.vnetCreate)
+		mux.HandleFunc("GET /api/v1/virtual-networks/{name}", s.vnetGet)
+		mux.HandleFunc("POST /api/v1/virtual-networks/{name}/apply", s.vnetApply)
+		mux.HandleFunc("DELETE /api/v1/virtual-networks/{name}", s.vnetDelete)
+	}
+	// Everything else under /api/ gets a JSON error. The Virtual
+	// Network endpoints are the only writes, and they are registered
+	// above only when a store is set.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -284,6 +313,20 @@ type HistoryResponse struct {
 	// over the window ending at it. With since, only the samples taken
 	// after it.
 	Samples []telemetry.Sample `json:"samples"`
+}
+
+// Attachment is one host connection in GET /attachments: a host in
+// the Intended topology, and the switch Interface it is wired to.
+// Hosts do not run LLDP, so this is Intent, not discovery: it never
+// changes at runtime, and it carries no rates.
+type Attachment struct {
+	Device model.DeviceID    `json:"device"`
+	Via    model.InterfaceID `json:"via"`
+}
+
+// AttachmentsResponse is the body of GET /attachments.
+type AttachmentsResponse struct {
+	Attachments []Attachment `json:"attachments"`
 }
 
 // ErrorResponse is the body of every error response.
@@ -471,6 +514,33 @@ func diffResponse(snap *poller.Snapshot) DiffResponse {
 		resp.Errors[id] = err.Error()
 	}
 	return resp
+}
+
+// attachments serves GET /attachments. It is not gated on a pass:
+// the data comes from the Intended topology, which is static.
+func (s *Server) attachments(w http.ResponseWriter, _ *http.Request) {
+	resp := AttachmentsResponse{Attachments: []Attachment{}}
+	if s.intended == nil {
+		s.write(w, http.StatusOK, resp)
+		return
+	}
+	top := s.intended.Topology
+	for _, h := range s.intended.Hosts {
+		for _, l := range top.LinksOf(h) {
+			via := l.A()
+			if via.Device == h {
+				via = l.B()
+			}
+			resp.Attachments = append(resp.Attachments, Attachment{Device: h, Via: via})
+		}
+	}
+	slices.SortFunc(resp.Attachments, func(a, b Attachment) int {
+		if a.Device != b.Device {
+			return strings.Compare(string(a.Device), string(b.Device))
+		}
+		return strings.Compare(a.Via.String(), b.Via.String())
+	})
+	s.write(w, http.StatusOK, resp)
 }
 
 // nonNil returns s, or an empty slice if s is nil, so that JSON shows

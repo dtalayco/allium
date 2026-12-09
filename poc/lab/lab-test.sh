@@ -59,6 +59,26 @@ else
 fi
 
 status=0
+
+# pre_clean_vlans resets every switch's VLAN state before the tests
+# run. The image's vlanmgrd jams when a VLAN member is deleted that
+# never reached the kernel bridge — the delete handler's bridge
+# command fails, and the retry loop drops every later VLAN event —
+# and a failed run leaves exactly that wreckage (doc/poc-notes/
+# m4-vlan-check.md, the addendum). Every run therefore starts from a
+# known-clean state: CONFIG_DB and APPL_DB VLAN keys gone, vlanmgrd
+# restarted.
+pre_clean_vlans() {
+	for sw in $(lab_switches); do
+		c="sonic-$sw"
+		docker exec "$c" sh -c 'sonic-db-cli CONFIG_DB keys "VLAN*" | xargs -r sonic-db-cli CONFIG_DB del' >/dev/null 2>&1 || true
+		docker exec "$c" sh -c 'sonic-db-cli APPL_DB keys "VLAN*" | xargs -r sonic-db-cli APPL_DB del' >/dev/null 2>&1 || true
+		docker exec "$c" supervisorctl restart vlanmgrd >/dev/null 2>&1 || true
+	done
+	sleep 5
+}
+pre_clean_vlans
+
 for pkg in $pkgs; do
 	name=$(basename "$pkg")
 	echo "== $pkg"

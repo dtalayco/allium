@@ -1,7 +1,8 @@
 # Northbound API
 
-The controller serves a small, read-only HTTP/JSON API (doc/poc.md,
-G-5). It has no authentication, which is enough for the lab.
+The controller serves a small HTTP/JSON API (doc/poc.md, G-5). It has
+no authentication, which is enough for the lab. M4 added the first
+writes: the Virtual Network endpoints below (issue #48).
 
 The data comes from a periodic poll of the Managed Devices (`-poll`,
 default 5 s). Each poll is one pass, and every response is from the
@@ -32,7 +33,7 @@ allium -switches "leaf1=172.18.0.8:6380 leaf2=..." \
 |---|---|---|
 | `-switches` | none | SONiC switches to manage: space-separated `name=host:port`, the port being each switch's Redis |
 | `-topology` | none | sonic-lab `topology.yml` to use as the Intended topology |
-| `-listen` | `:8080` | Address to serve the API on |
+| `-listen` | `127.0.0.1:8080` | Address to serve the API on. The default binds loopback only; pass `:8080` to serve every interface |
 | `-poll` | `5s` | Poll interval |
 | `-counter-poll` | `1s` | Counter poll interval, per switch |
 | `-history` | `5m` | Counter history to keep per Interface |
@@ -48,7 +49,8 @@ network and publishes the API at `http://localhost:8080`.
 
 ## Conventions
 
-* Every endpoint is `GET` (or `HEAD`). Other methods get 405.
+* Every endpoint is `GET` (or `HEAD`), except the Virtual Network
+  writes below. Other methods get 405.
 * Responses are JSON, `Content-Type: application/json`, except the
   event stream.
 * Times are RFC 3339, in UTC.
@@ -56,7 +58,8 @@ network and publishes the API at `http://localhost:8080`.
 * An Interface is `{"device": "leaf1", "name": "Ethernet0"}`.
 * A Link is `{"a": <Interface>, "b": <Interface>}`, with `a` before `b`
   in (device, name) order.
-* Every successful response has the pass it is from:
+* Every successful response has the pass it is from, except
+  `/attachments`, which serves the static Intended topology:
 
   | Field | Meaning |
   |---|---|
@@ -72,10 +75,12 @@ Errors have a body of `{"error": "<message>"}`.
 
 | Status | When |
 |---|---|
-| 400 | A bad query parameter, such as a `since` that is not RFC 3339 |
+| 400 | A bad query parameter, such as a `since` that is not RFC 3339, or a Virtual Network the intent refuses |
 | 404 | Unknown endpoint, a Device that is not managed, or an Interface it does not have |
 | 405 | A method other than GET or HEAD |
-| 503 | No pass has completed yet, or the latest pass failed as a whole |
+| 409 | A Virtual Network name that already exists, or an apply with nothing pending or one already running |
+| 502 | A Device could not be read or written for a create or an apply |
+| 503 | No pass has completed yet, the latest pass failed as a whole, or there is no Driver for a Virtual Network's Device |
 
 An unreachable Device does not make a pass fail. It is reported in
 `/devices` and `/diff`.
@@ -413,9 +418,10 @@ data: {"seq":12,"polled_at":"...","rates_at":"...","links":[...]}
 |---|---|---|
 | `topology` | After each topology pass | `seq` and `polled_at`, then `links` and `diff`: the bodies of `/links` and `/diff` for that pass |
 | `rates` | Every `-event-rates` (default 1 s) | `seq`, `polled_at` and `rates_at`, and `links`: the Links of the latest pass with their rates, as in `/links` |
+| `vnet` | When a Virtual Network's status changes | `time`, `name`, `status` and `diffs`; `status` is `deleted` when an applied delete removes the network |
 
 * **On connect**, the client first gets the current state: the latest
-  `topology` event and the latest `rates` event, if there are any.
+  `topology`, `rates` and `vnet` events, if there are any.
   Then it gets each new event.
 * **A failed pass** gives a `topology` event with `error` and no
   `links` or `diff`, where `/links` and `/diff` would return 503.
@@ -485,6 +491,188 @@ A healthy network has `{}` and `[]` for all three:
  "errors": {}, "inconsistencies": [], "discrepancies": []}
 ```
 
+## `GET /api/v1/attachments`
+
+Where the fabric's hosts are wired. A host is in the Intended topology
+but is not Managed: it runs no LLDP, so it is never discovered and has
+no counters. This endpoint reports each host and the switch Interface
+it is wired to, straight from the Intended topology.
+
+```json
+{
+  "attachments": [
+    {"device": "host1", "via": {"device": "leaf1", "name": "Ethernet8"}},
+    {"device": "host2", "via": {"device": "leaf2", "name": "Ethernet8"}}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `attachments` | One per host in the Intended topology, sorted by host then Interface |
+| `device` | The host's name |
+| `via` | The switch and Interface the host is wired to |
+
+This is Intent, not discovery: it never changes at runtime, carries no
+rates, and is not gated on a poll pass. With no Intended topology it
+returns `{"attachments": []}`. It exists so a UI can draw the hosts a
+fabric serves without inventing wiring the API does not back.
+
+## Virtual Networks
+
+The POC's first writes (M4, issue #48): VLAN-backed networks on one
+Device. The flow is preview first — create stores the Intended State
+and returns the plan; nothing reaches a switch until you apply it;
+delete returns the reverse plan, and a separate apply removes the
+network. These endpoints are not gated on a poll pass.
+
+A Virtual Network:
+
+| Field | Meaning |
+|---|---|
+| `name` | Its unique name |
+| `device` | The one Device it lives on; every member is on it |
+| `vlan_id` | VLAN ID, 2..4094. `0` in a create asks for the smallest free one on the Device. VLAN 1 is the bridge's default and the lab image cannot manage it cleanly, so it is refused (`doc/poc-notes/m4-vlan-check.md`, the addendum) |
+| `members` | Host-facing Interfaces: no fabric Link, or a Link to a Host |
+| `gateway` | The VLAN interface's prefix, optional; it must sit inside 10.0.0.0/8, so the fabric routes to it without extra config |
+| `taken` | The addresses the create took from the member ports; the delete puts them back |
+
+The controller reports drift; it does not repair it.
+
+### Statuses
+
+Each network carries a status, re-read from the switch on every poll
+pass, with `diffs` listing each way it differs from the intent:
+
+| Status | Meaning |
+|---|---|
+| `pending` | Created, never applied; the switch holds nothing |
+| `applied` | The switch holds exactly the intent, and its running config has taken every member up |
+| `partially-applied` | The last apply stopped partway, and the switch holds exactly that prefix of the plan |
+| `drifted` | The last apply landed whole, but the switch now differs — someone changed it by hand |
+| `failed` | The last apply failed, and the switch is in neither the whole nor the prefix state |
+
+`verify_error` says why the latest verification could not read the
+switch; the status then holds from the last one that could.
+`apply_error` says why the last apply attempt never reached the
+switch; the plan then still waits, ready to retry. A stop partway —
+a failed step, or a client that went away mid-apply — is not an
+`apply_error`: the apply runs on its own budget, the steps that
+landed are recorded in `results` with the failed step last, and the
+status reads `partially-applied`.
+
+### `GET /api/v1/virtual-networks`
+
+Every Virtual Network, sorted by name, with its status:
+
+```json
+{
+  "virtual_networks": [
+    {
+      "virtual_network": {
+        "name": "blue",
+        "device": "leaf1",
+        "vlan_id": 100,
+        "members": [{"device": "leaf1", "name": "Ethernet8"}],
+        "gateway": "10.1.100.1/24",
+        "taken": [{"iface": {"device": "leaf1", "name": "Ethernet8"}, "prefix": "10.1.1.1/24"}]
+      },
+      "status": "applied",
+      "diffs": []
+    }
+  ]
+}
+```
+
+### `POST /api/v1/virtual-networks`
+
+Create. The body is the network, with `vlan_id: 0` to allocate. The
+response is 201 with what was stored and the plan waiting for apply:
+
+```json
+{
+  "virtual_network": {"name": "blue", "device": "leaf1", "vlan_id": 100,
+    "members": [{"device": "leaf1", "name": "Ethernet8"}], "gateway": "10.1.100.1/24"},
+  "plan": {
+    "vn": "blue",
+    "device": "leaf1",
+    "steps": [
+      {"kind": "remove-address", "device": "leaf1", "vlan_id": 100,
+       "port": {"device": "leaf1", "name": "Ethernet8"}, "prefix": "10.1.1.1/24"},
+      {"kind": "create-vlan", "device": "leaf1", "vlan_id": 100},
+      {"kind": "add-member", "device": "leaf1", "vlan_id": 100,
+       "port": {"device": "leaf1", "name": "Ethernet8"}},
+      {"kind": "add-gateway", "device": "leaf1", "vlan_id": 100, "prefix": "10.1.100.1/24"}
+    ]
+  }
+}
+```
+
+The step order is the one the lab check proved
+(`doc/poc-notes/m4-vlan-check.md`): a member port's addresses come
+off before the port joins a VLAN, because the switch refuses a VLAN
+member on a routed port. A create the intent refuses — a member on a
+fabric Link, a gateway outside 10.0.0.0/8 or overlapping an address
+in use, a VLAN ID already taken on the Device, a member another
+network already holds, a member listed twice, a name over 64
+characters or carrying `/` — is 400 with the reason, and nothing is
+stored. An apply never rolls back: it stops at the first failed step
+and the results say what landed. A create whose name or VLAN loses a
+race with a concurrent one is 409: the store checks both under one
+lock.
+
+The write endpoints (`POST` create, `POST` apply, `DELETE`) refuse a
+request whose `Origin` is another site's (403), and the create also
+requires `Content-Type: application/json` (415 otherwise): a
+cross-site page cannot reach the write path with a simple request.
+A non-browser client sends no `Origin` and is unaffected.
+
+### `GET /api/v1/virtual-networks/{name}`
+
+One network: as in the list, plus `plan` (the plan waiting for
+apply, or `null`), `pending_delete` (the waiting plan is the delete),
+`results` (the last apply's per-step results: each `step`, `ok`, and
+`error` when it failed), `apply_error`, `verify_error`, and
+`updated_at`. An oversized create body is 413.
+
+### `POST /api/v1/virtual-networks/{name}/apply`
+
+Apply the pending plan through the Device's Driver, in order,
+stopping at the first failed step. The response says what landed and
+the network's status after the apply's verification:
+
+```json
+{
+  "removed": false,
+  "virtual_network": {"name": "blue", "...": "..."},
+  "results": [
+    {"step": {"kind": "remove-address", "...": "..."}, "ok": true},
+    {"step": {"kind": "add-member", "...": "..."}, "ok": false, "error": "leaf1:Ethernet8 still carries an address, ..."}
+  ],
+  "status": "partially-applied",
+  "diffs": [{"kind": "member", "detail": "member leaf1:Ethernet12 is missing"}]
+}
+```
+
+When the pending plan was the delete and it landed whole, `removed`
+is true and the network is gone from the list. 409 when there is
+nothing pending, or an apply is already running; 502 when the Device
+could not be reached at all — the plan then still waits.
+
+### `DELETE /api/v1/virtual-networks/{name}`
+
+The delete plan, in the reverse of the create's order: gateway off,
+members out, VLAN gone, and the addresses the create took put back.
+The network stays in the list, pending its apply, until that apply
+lands.
+
+A network whose apply never reached the switch has nothing on it, so
+its delete is a plan of zero steps whose apply only drops it from the
+list — no switch write for state that never stood. `pending_delete`
+on the network says the waiting plan is the delete.
+
 ## Not yet
 
-* Writes, such as Interface addressing, come with M4 (G-8).
+* Writes beyond Virtual Networks — Interface addressing outside a
+  VLAN, QoS — come later (G-8). So does repairing drift: M4 reports
+  it.

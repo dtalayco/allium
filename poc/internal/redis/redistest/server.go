@@ -214,6 +214,60 @@ func (s *Server) handle(w *bufio.Writer, db *int, cmd []string) bool {
 			writeBulk(w, f)
 			writeBulk(w, h[f])
 		}
+	// The write commands: the double serves the write path's unit
+	// tests (the sonic driver's CONFIG_DB writes) the same way the
+	// lab's Redis serves them, so a property check can run the real
+	// applier. HSET answers the number of new fields, DEL and EXISTS
+	// the number of keys, KEYS the sorted matches.
+	case name == "HSET" && len(cmd) >= 4 && len(cmd)%2 == 0:
+		h := s.data[*db][cmd[1]]
+		if h == nil {
+			h = map[string]string{}
+			s.data[*db][cmd[1]] = h
+		}
+		added := 0
+		for i := 2; i+1 < len(cmd); i += 2 {
+			if _, ok := h[cmd[i]]; !ok {
+				added++
+			}
+			h[cmd[i]] = cmd[i+1]
+		}
+		writeInteger(w, added)
+	case name == "DEL" && len(cmd) >= 2:
+		n := 0
+		for _, k := range cmd[1:] {
+			if _, ok := s.data[*db][k]; ok {
+				delete(s.data[*db], k)
+				n++
+			}
+		}
+		writeInteger(w, n)
+	case name == "EXISTS" && len(cmd) >= 2:
+		n := 0
+		for _, k := range cmd[1:] {
+			if _, ok := s.data[*db][k]; ok {
+				n++
+			}
+		}
+		writeInteger(w, n)
+	case name == "KEYS" && len(cmd) == 2:
+		var keys []string
+		for k := range s.data[*db] {
+			if Match(cmd[1], k) {
+				keys = append(keys, k)
+			}
+		}
+		slices.Sort(keys)
+		writeArrayHeader(w, len(keys))
+		for _, k := range keys {
+			writeBulk(w, k)
+		}
+	case name == "HGET" && len(cmd) == 3:
+		if v, ok := s.data[*db][cmd[1]][cmd[2]]; ok {
+			writeBulk(w, v)
+		} else {
+			writeNil(w)
+		}
 	case name == "SCAN" && len(cmd) >= 2:
 		// Returns every match in one page. Only MATCH is honored.
 		pattern := "*"
@@ -278,6 +332,14 @@ func writeError(w *bufio.Writer, msg string) {
 
 func writeArrayHeader(w *bufio.Writer, n int) {
 	_, _ = fmt.Fprintf(w, "*%d\r\n", n)
+}
+
+func writeInteger(w *bufio.Writer, n int) {
+	_, _ = fmt.Fprintf(w, ":%d\r\n", n)
+}
+
+func writeNil(w *bufio.Writer) {
+	_, _ = w.WriteString("$-1\r\n")
 }
 
 func writeBulk(w *bufio.Writer, s string) {

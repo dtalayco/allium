@@ -1,0 +1,89 @@
+# The no-lab demo network: the POC's 2-spine, 4-leaf shape, with a
+# two-Link bundle on leaf1<->spine1, one down Link, and two flows so
+# the heat map has a range to rank.
+#
+#   host1 -> host3: ~900 kb/s each way over the leaf1<->spine1 bundle,
+#                   split 70/30 across the two members (an ECMP
+#                   imbalance, visible in the bundle's detail panel).
+#   host3 -> host4: ~150 kb/s each way over spine2, so the relative
+#                   scale has a quietest and a busiest.
+#   leaf2:Ethernet4 <-> spine2:Ethernet4 is down, so /diff reports it
+#   and the map draws the red dashed ghost.
+defaults:
+  speed_bps: 100000000000
+  mtu: 9100
+devices:
+  - name: spine1
+    interfaces:
+      - name: Ethernet0
+      - name: Ethernet4
+      - name: Ethernet8
+      - name: Ethernet12
+  - name: spine2
+    interfaces:
+      - name: Ethernet0
+      - name: Ethernet4
+      - name: Ethernet8
+      - name: Ethernet12
+  - name: leaf1
+    interfaces:
+      - name: Ethernet0
+      - name: Ethernet4
+      - name: Ethernet8
+      - name: Ethernet12
+  - name: leaf2
+    interfaces:
+      - name: Ethernet0
+      - name: Ethernet4
+      - name: Ethernet8
+  - name: leaf3
+    interfaces:
+      - name: Ethernet0
+      - name: Ethernet4
+      - name: Ethernet8
+  - name: leaf4
+    interfaces:
+      - name: Ethernet0
+      - name: Ethernet8
+links:
+  # leaf1 uplinks on a two-Link bundle to spine1, one Link to spine2
+  - a: leaf1:Ethernet0
+    b: spine1:Ethernet0
+  - a: leaf1:Ethernet4
+    b: spine1:Ethernet4
+  - a: leaf1:Ethernet8
+    b: spine2:Ethernet0
+  - a: leaf2:Ethernet0
+    b: spine1:Ethernet8
+  - a: leaf2:Ethernet4
+    b: spine2:Ethernet4
+    up: false
+  - a: leaf3:Ethernet0
+    b: spine1:Ethernet12
+  - a: leaf3:Ethernet4
+    b: spine2:Ethernet8
+  - a: leaf4:Ethernet0
+    b: spine2:Ethernet12
+traffic:
+  # host1 -> host3, forward (and the ICMP reply, back)
+  - from: leaf1:Ethernet0
+    bps: 630000
+  - from: leaf1:Ethernet4
+    bps: 270000
+  - from: spine1:Ethernet12
+    bps: 900000
+  - from: leaf3:Ethernet0
+    bps: 900000
+  - from: spine1:Ethernet0
+    bps: 630000
+  - from: spine1:Ethernet4
+    bps: 270000
+  # host3 -> host4, forward and back
+  - from: leaf3:Ethernet4
+    bps: 150000
+  - from: spine2:Ethernet12
+    bps: 150000
+  - from: leaf4:Ethernet0
+    bps: 150000
+  - from: spine2:Ethernet8
+    bps: 150000

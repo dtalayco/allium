@@ -1,0 +1,12 @@
+# made by 100x verify mutate
+# command: cd poc && go test ./internal/driver/sonic/ -run TestPropertySystemPostcondition -count=1
+# defect: poc/internal/driver/sonic/apply.go:178 edit: "tagging_mode", "untagged" becomes "tagging_mode", "tagged"
+# exit: 1
+# digest: e5a255ef5f0f36c3
+FAIL  applier-postcondition. a planted defect made the check fail at poc/internal/driver/sonic/apply.go:178: edit: "tagging_mode", "untagged" becomes "tagging_mode", "tagged" (exit 1)
+--- FAIL: TestPropertySystemPostcondition (14.03s)
+    applier_property_test.go:248: member leaf1:Ethernet8 tagging_mode = tagged, want untagged
+    applier_property_test.go:248: member leaf1:Ethernet12 tagging_mode = tagged, want untagged
+FAIL
+FAIL	github.com/dtalayco/allium/poc/internal/driver/sonic	14.194s
+FAIL

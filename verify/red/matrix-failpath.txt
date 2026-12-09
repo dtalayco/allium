@@ -1,0 +1,8 @@
+# made by 100x verify mutate
+# command: cd poc && out=$(SONIC_LAB=~/work/sonic-lab ./lab/vn-matrix.sh --control); printf '%s\n' "$out" | grep -E 'control-no-route|not fully answered'; printf '%s\n' "$out" | grep -q 'control-no-route.*fail' && printf '%s\n' "$out" | grep -q 'MEASURED'
+# defect: poc/lab/vn-matrix.sh:404 edit: case "$loss" in 0) status=pass ;; 100) status=fail ;; becomes case "$loss" in 0) status=pass ;; 100) status=pass ;;
+# exit: 1
+# digest: 19be6f3351eb3b98
+FAIL  matrix-failpath. a planted defect made the check fail at poc/lab/vn-matrix.sh:404: edit: case "$loss" in 0) status=pass ;; 100) status=fail ;; becomes case "$loss" in 0) status=pass ;; 100) status=pass ;; (exit 1)
+control-no-route       host5    10.9.99.1        pass     100%
+== 21 cells measured, 0 not fully answered — a failure is data for the note, not a stopped run

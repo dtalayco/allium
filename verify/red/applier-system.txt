@@ -1,0 +1,11 @@
+# made by 100x verify mutate
+# command: cd poc && go test ./internal/driver/sonic/ -run TestPropertySystemSystem -count=1
+# defect: poc/internal/vnet/verify.go:86 edit: if failed < 0 { if full { return StatusApplied, nil becomes if failed < 0 { if full { return StatusDrifted, nil
+# exit: 1
+# digest: 725670d07c9b7f6b
+FAIL  applier-system. a planted defect made the check fail at poc/internal/vnet/verify.go:86: edit: if failed < 0 { if full { return StatusApplied, nil becomes if failed < 0 { if full { return StatusDrifted, nil (exit 1)
+--- FAIL: TestPropertySystemSystem (14.03s)
+    applier_property_test.go:442: status "drifted" after a whole apply, want applied: []
+FAIL
+FAIL	github.com/dtalayco/allium/poc/internal/driver/sonic	14.196s
+FAIL

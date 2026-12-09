@@ -1,0 +1,8 @@
+# made by 100x verify mutate
+# command: node verify/kind-filter.mjs postcondition
+# defect: poc/web/util.js:91 word: "h3" becomes "h2"
+# exit: 1
+# digest: 0e6320495e228770
+FAIL  heat-postcondition. a planted defect made the check fail at poc/web/util.js:91: word: "h3" becomes "h2" (exit 1)
+kind-filter: the checker produced no report:
+check.mjs: a whole-result test failed: relativeClass high mover of a 10x range: got "h2", want "h3"
