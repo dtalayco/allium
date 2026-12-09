@@ -37,7 +37,7 @@ of simulation cases.
 
 ## Acceptance Testing
 
-Code commmits will be subject to regression testing covering unit tests
+Code commits will be subject to regression testing covering unit tests
 and some simulation deployments. We will use GitHub actions to deploy
 a set of tests that are run against pull requests.
 
