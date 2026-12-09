@@ -5,7 +5,8 @@ the feature it implies, and to where that work is tracked: a filed
 issue, an open proposal, an ADR, or shipped POC evidence. Pending
 rows are blocked on a decision or a phase. They are not forgotten
 work. The ordered plan lives in `doc/plan.md`, and the decisions live
-in `doc/proposals.md` and `doc/adr/`.
+in `doc/proposals.md` and `doc/adr/`. Terms used here are defined in
+[glossary.md](glossary.md).
 
 ## Shipped in the POC (evidence, not backlog)
 
