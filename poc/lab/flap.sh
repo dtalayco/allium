@@ -4,8 +4,9 @@
 # The webmesh container owns the wiring and exposes a REST API
 # (sonic-lab, webmesh/internal/api.go): GET /v1/lists the applied
 # Links, and POST /v1/links/{key}/down and /up move one. The lab
-# publishes it on the host at :8092 (docker-compose.yml maps 8092 to
-# the container's 9090); ALLIUM_LAB_WEBMESH overrides.
+# publishes it on the host at the conf's WEBMESH_HOST_PORT (sonic-lab's
+# compose file maps that to the container's WEBMESH_PORT);
+# ALLIUM_LAB_WEBMESH overrides the whole URL.
 #
 # Usage:
 #   flap.sh <name> [cycles] [hold-seconds]
@@ -16,7 +17,11 @@
 # how long each end stays down. Run from the host with the lab up.
 set -euo pipefail
 
-webmesh=${ALLIUM_LAB_WEBMESH:-http://localhost:8092}
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=allium-conf.sh
+. "$here/allium-conf.sh"
+
+webmesh=${ALLIUM_LAB_WEBMESH:-http://localhost:$WEBMESH_HOST_PORT}
 
 # links_json prints the applied Links as {"key": ..., "a": "dev:port",
 # "b": "dev:port"}, one per line, the key built the way webmesh

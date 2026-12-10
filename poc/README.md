@@ -176,6 +176,12 @@ Settings, all optional:
 | `REDIS_FWD_PORT` | 6380 | TCP port for each switch's Redis forwarder |
 | `COUNTER_POLL_MS` | 1000 | Port counter poll interval |
 
+Ports resolve from config files, not only the environment:
+`poc/allium-defaults.conf` holds the schema and the defaults,
+`~/.config/allium.conf` overlays them, and an environment value wins
+over both. `ALLIUM_PORT` is the controller's port: one port serves
+the API and the UI. See `allium-defaults.conf` for the full schema.
+
 ### Reaching the switches
 
 The switches' management addresses are on the Docker network
@@ -217,8 +223,9 @@ can reach the switches. Its settings:
 
 * The switches' Redis addresses come from the running lab.
 * The lab's `topology.yml` is the Intended topology.
-* The API is published on the host at `http://localhost:8080`.
-  `ALLIUM_API_PORT` changes the port.
+* The API and the UI are published on the host at
+  `http://localhost:8080`. `ALLIUM_PORT` changes the port (see
+  `allium-defaults.conf`).
 * Controller flags go after the script, for example
   `./lab/controller-up.sh -poll 2s`.
 

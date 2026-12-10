@@ -64,13 +64,15 @@ vn-traffic:
 vn-matrix:
 	./lab/vn-matrix.sh
 
-# Run the controller against the running lab, with its API on
-# http://localhost:8080 (make topo-up first).
+# Run the controller against the running lab, with its API and UI on
+# the conf's ALLIUM_PORT (http://localhost:8080 by default; make
+# topo-up first).
 controller-up:
 	./lab/controller-up.sh
 
 # Run the controller against the built-in demo network: no lab, no
 # docker, the map still moves (two flows, one down Link, a bundle with
-# a 70/30 split). The API is on http://localhost:8080.
+# a 70/30 split). The API and the UI are on the conf's ALLIUM_PORT
+# (http://localhost:8080 by default).
 fake-up: build
-	./bin/allium -fixture lab/fixture-demo.yaml -topology lab/demo-topology.yml
+	./lab/fake-up.sh

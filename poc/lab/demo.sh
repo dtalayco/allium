@@ -18,7 +18,7 @@ cd "$here/.."
 # shellcheck source=lab/lab-env.sh
 . "$here/lab-env.sh"
 
-api="http://localhost:8080/api/v1"
+api="http://localhost:$ALLIUM_PORT/api/v1"
 ts=$(date +%Y%m%d-%H%M%S)
 out="${TMPDIR:-/tmp}/allium-demo-$ts"
 mkdir -p "$out"
@@ -146,7 +146,7 @@ capture after
 
 # 8. Where to look.
 say "look"
-echo "  heat map    http://localhost:8080/"
+echo "  heat map    http://localhost:$ALLIUM_PORT/"
 echo "  API         $api/links    $api/diff    $api/events"
 echo "  captures    $out"
 echo "  controller  left running — stop it with: docker stop allium-controller"

@@ -45,7 +45,8 @@ Without `-topology`, nothing is compared with intent: `/diff` has
 intended.
 
 Against the lab, `make controller-up` does this in a container on the lab
-network and publishes the API at `http://localhost:8080`.
+network and publishes the API and the UI at `http://localhost:8080`.
+`ALLIUM_PORT` (see `allium-defaults.conf`) changes the port.
 
 ## Conventions
 

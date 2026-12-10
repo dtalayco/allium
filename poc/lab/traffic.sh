@@ -44,7 +44,7 @@ from=$1
 to=$2
 duration=${3:-0}
 link=${4:-}
-api=${ALLIUM_API:-http://localhost:8080}
+api="http://localhost:$ALLIUM_PORT"
 
 # report_loaded prints the Links the stream actually loaded, read
 # from the controller as a DELTA against a before-snapshot: ECMP
