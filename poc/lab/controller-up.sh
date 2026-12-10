@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the controller against the running lab, with the lab's
 # topology.yml as the Intended topology, and publish its API and UI
-# on the host at http://localhost:$ALLIUM_PORT (default 8080). Stop
+# on the host at http://localhost:$ALLIUM_PORT (default 48080). Stop
 # it with Ctrl-C.
 #
 # The switches are reachable only from the lab's Docker network, so

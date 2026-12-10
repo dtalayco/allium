@@ -29,7 +29,7 @@ make controller-up
 It runs in the foreground. From another terminal, query its API:
 
 ```sh
-curl -s localhost:8080/api/v1/diff
+curl -s localhost:48080/api/v1/diff
 ```
 
 Stop the controller with Ctrl-C. See [Controller](#controller) for
@@ -224,7 +224,7 @@ can reach the switches. Its settings:
 * The switches' Redis addresses come from the running lab.
 * The lab's `topology.yml` is the Intended topology.
 * The API and the UI are published on the host at
-  `http://localhost:8080`. `ALLIUM_PORT` changes the port (see
+  `http://localhost:48080`. `ALLIUM_PORT` changes the port (see
   `allium-defaults.conf`).
 * Controller flags go after the script, for example
   `./lab/controller-up.sh -poll 2s`.
@@ -304,7 +304,7 @@ history per Interface, and Link rates on the event stream every
 `-event-rates` (1 s by default). To watch the stream:
 
 ```sh
-curl -N localhost:8080/api/v1/events
+curl -N localhost:48080/api/v1/events
 ```
 
 The controller keeps no state across restarts. That has one sharp
@@ -322,7 +322,7 @@ Redis ports can run it.
 
 ## Heat map
 
-With the controller running, the heat map is at `http://localhost:8080`
+With the controller running, the heat map is at `http://localhost:48080`
 (the same process serves the API under `/api/v1/`). It is one static
 page embedded in the binary: plain JS, no build step, and one pinned
 CDN library (Cytoscape.js 3.33.1). The map and the heat are read-only;
@@ -374,7 +374,7 @@ hosts — so the map moves, the ghost draws, and the bundle view has
 something to show, on any machine:
 
 ```sh
-make fake-up            # map at http://localhost:8080, nothing else needed
+make fake-up            # map at http://localhost:48080, nothing else needed
 ```
 
 Make it move (lab up, controller up):

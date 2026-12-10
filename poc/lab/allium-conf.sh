@@ -21,6 +21,7 @@ allium_conf_load() {
 	local env_fwd_port=${REDIS_FWD_PORT:-}
 	local env_webmesh_host_port=${WEBMESH_HOST_PORT:-}
 	local env_webmesh_port=${WEBMESH_PORT:-}
+	local env_sonic_lab=${SONIC_LAB:-}
 
 	# The defaults, then the user's overlay.
 	. "$allium_conf_dir/allium-defaults.conf" || {
@@ -40,6 +41,7 @@ allium_conf_load() {
 	if [ -n "$env_fwd_port" ]; then REDIS_FWD_PORT=$env_fwd_port; fi
 	if [ -n "$env_webmesh_host_port" ]; then WEBMESH_HOST_PORT=$env_webmesh_host_port; fi
 	if [ -n "$env_webmesh_port" ]; then WEBMESH_PORT=$env_webmesh_port; fi
+	if [ -n "$env_sonic_lab" ]; then SONIC_LAB=$env_sonic_lab; fi
 
 	# Every schema key must resolve.
 	local missing=
@@ -48,6 +50,7 @@ allium_conf_load() {
 	[ -n "${REDIS_FWD_PORT:-}" ] || missing="$missing REDIS_FWD_PORT"
 	[ -n "${WEBMESH_HOST_PORT:-}" ] || missing="$missing WEBMESH_HOST_PORT"
 	[ -n "${WEBMESH_PORT:-}" ] || missing="$missing WEBMESH_PORT"
+	[ -n "${SONIC_LAB:-}" ] || missing="$missing SONIC_LAB"
 	if [ -n "$missing" ]; then
 		echo "allium-conf: unset after loading:$missing." >&2
 		echo "Set them in ~/.config/allium.conf or poc/allium-defaults.conf." >&2
