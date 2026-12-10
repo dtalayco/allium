@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the controller against the built-in demo network: no lab, no
 # docker, the map still moves. The listen port is the config's
-# ALLIUM_PORT (default 8080). Extra arguments pass to the controller.
+# ALLIUM_PORT (default 48080). Extra arguments pass to the controller.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

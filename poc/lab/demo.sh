@@ -44,7 +44,7 @@ else
 		sleep 2
 	done
 	if ! curl -sf "$api/links" >/dev/null 2>&1; then
-		echo "the controller did not answer; see $out/controller.log" >&2
+		echo "the controller did not answer; see $out/controller.log and $ALLIUM_LOG_FILE" >&2
 		exit 1
 	fi
 fi

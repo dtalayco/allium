@@ -6,9 +6,39 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test web-test lint fmt clean topo-up topo-down lab-test controller-up fake-up
+.PHONY: all help build test web-test lint fmt clean lab-up topo-up topo-down lab-test vn-traffic vn-matrix controller-up lab-down fake-up
 
 all: lint test web-test build
+
+# The list of targets, one line each. When a target is added or its
+# behavior changes, change this list in the same commit.
+help:
+	@printf '%s\n' \
+		"Allium POC targets. Run make from poc/." \
+		"" \
+		"Lab (needs SONIC_LAB):" \
+		"  lab-up         bring up the lab and start the controller, in the background" \
+		"  topo-up        bring up the sonic-lab lab" \
+		"  controller-up  run the controller against the lab, in the background" \
+		"  lab-down       stop the controller container, then take the lab down" \
+		"  topo-down      tear the lab down, leaving the generated directory" \
+		"  lab-test       run the lab integration tests (TestLab*)" \
+		"  vn-traffic     a Virtual Network carries traffic end to end (M4)" \
+		"  vn-matrix      the reachability matrix run (issue #59)" \
+		"" \
+		"No lab needed:" \
+		"  fake-up        run the controller against the built-in demo network" \
+		"" \
+		"Checks:" \
+		"  all            lint, test, web-test, build" \
+		"  build          build the controller into bin/" \
+		"  test           go test -race -cover ./..." \
+		"  web-test       node checks of the page's JavaScript" \
+		"  lint           gofmt, go vet, golangci-lint" \
+		"  fmt            gofmt -w the tree" \
+		"  clean          remove bin/" \
+		"" \
+		"  help           this list"
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/ ./cmd/...
@@ -38,8 +68,13 @@ fmt:
 clean:
 	rm -rf bin/
 
-# Lab targets need SONIC_LAB set to a checkout of mestery/sonic-lab.
-# See lab/topo-up.sh for other settings.
+# Lab targets need SONIC_LAB (allium-defaults.conf sets it; export
+# overrides). See lab/topo-up.sh for other settings.
+
+# The main interface: the lab up, then the controller in the
+# background, its output in ALLIUM_LOG_FILE.
+lab-up: topo-up controller-up
+
 topo-up:
 	./lab/topo-up.sh
 
@@ -64,15 +99,28 @@ vn-traffic:
 vn-matrix:
 	./lab/vn-matrix.sh
 
-# Run the controller against the running lab, with its API and UI on
-# the conf's ALLIUM_PORT (http://localhost:8080 by default; make
-# topo-up first).
+# Run the controller against the running lab in the background, with
+# its API and UI on the conf's ALLIUM_PORT (http://localhost:48080
+# by default) and its output in ALLIUM_LOG_FILE. Needs the lab up:
+# make lab-up runs both.
 controller-up:
 	./lab/controller-up.sh
+
+# Stop what the lab flow started: the controller container first (a
+# live container holds the lab's network, so it goes before the lab
+# comes down), then the lab.
+lab-down:
+	@if docker ps -q -f name=allium-controller | grep -q .; then \
+		echo "Stopping the controller (allium-controller)"; \
+		docker stop allium-controller; \
+	else \
+		echo "No controller container is running"; \
+	fi
+	./lab/topo-down.sh
 
 # Run the controller against the built-in demo network: no lab, no
 # docker, the map still moves (two flows, one down Link, a bundle with
 # a 70/30 split). The API and the UI are on the conf's ALLIUM_PORT
-# (http://localhost:8080 by default).
+# (http://localhost:48080 by default).
 fake-up: build
 	./lab/fake-up.sh

@@ -37,6 +37,16 @@ say() { echo "== $*"; }
 
 curl_json() { curl -sf "$base/$1"; }
 
+# controller-up returns as soon as the container is up, so the API
+# may still be starting: wait for it to answer, then say so plainly.
+for _ in $(seq 1 30); do
+	curl -sf "$base/links" >/dev/null 2>&1 && break
+	sleep 1
+done
+if ! curl -sf "$base/links" >/dev/null 2>&1; then
+	fail "the controller's API at $base does not answer; run 'make lab-up' first"
+fi
+
 # cleanup restores the lab: hosts back on their lab addressing, the
 # network deleted, whatever happened above.
 cleanup() {
