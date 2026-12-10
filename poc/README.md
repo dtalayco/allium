@@ -35,7 +35,8 @@ curl -s localhost:48080/api/v1/diff
 Stop the controller with Ctrl-C. See [Controller](#controller) for
 what it does and `docs/api.md` for the API.
 
-Clean up with `make topo-down`.
+Clean up with `make stop`: it stops the controller container, if one
+is running, and takes the lab down. `make help` lists every target.
 
 ## Approach
 
@@ -130,6 +131,7 @@ make test       # go test -race -cover ./...
 make lint       # gofmt check, go vet, golangci-lint
 make build      # binaries in bin/
 make fmt        # gofmt -w
+make help       # list the targets
 ```
 
 Unit tests need no lab.
