@@ -17,14 +17,15 @@
 # Then it puts the lab back: hosts out, network deleted, and the
 # cleanup runs even when a check fails.
 #
-# Environment: as for topo-up.sh, plus ALLIUM_API_PORT for the API.
+# Environment: as for topo-up.sh. The controller's port comes from the
+# conf (ALLIUM_PORT); the environment wins.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lab-env.sh
 . "$here/lab-env.sh"
 
-api_port=${ALLIUM_API_PORT:-8080}
+api_port=$ALLIUM_PORT
 base="http://127.0.0.1:$api_port/api/v1"
 sw=leaf1
 gw=10.1.100.1/24

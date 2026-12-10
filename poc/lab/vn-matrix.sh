@@ -72,8 +72,9 @@
 #       cell is measured, not stubbed, and that the run goes on and
 #       still restores.
 #
-# Environment: as for topo-up.sh, plus ALLIUM_API_PORT for the API
-# and MATRIX_EVIDENCE for the dumps' directory.
+# Environment: as for topo-up.sh. The controller's port comes from the
+# conf (ALLIUM_PORT); the environment wins. Plus MATRIX_EVIDENCE for
+# the dumps' directory.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -90,7 +91,7 @@ for arg in "$@"; do
 	esac
 done
 
-api_port=${ALLIUM_API_PORT:-8080}
+api_port=$ALLIUM_PORT
 base="http://127.0.0.1:$api_port/api/v1"
 tmp=${TMPDIR:-/tmp}
 # The evidence lands in a scratch directory by default, so an

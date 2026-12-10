@@ -19,8 +19,12 @@
 #   LAB_SPINES        number of spines (2)
 #   LAB_LEAVES        number of leaves (4)
 #   LAB_HOSTS         hosts per leaf (1)
-#   REDIS_FWD_PORT    TCP port for the Redis forwarder (6380)
+#   REDIS_FWD_PORT    TCP port for the Redis forwarder (conf: 6380)
 #   COUNTER_POLL_MS   port counter poll interval in ms (1000)
+#
+# Ports resolve from allium-defaults.conf, overlaid by
+# ~/.config/allium.conf; an environment value wins over both. See
+# lab/allium-conf.sh.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,7 +34,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 spines=${LAB_SPINES:-2}
 leaves=${LAB_LEAVES:-4}
 hosts=${LAB_HOSTS:-1}
-fwd_port=${REDIS_FWD_PORT:-6380}
+fwd_port=$REDIS_FWD_PORT
 poll_ms=${COUNTER_POLL_MS:-1000}
 
 echo "Generating ${spines}x${leaves} lab (${hosts} host(s) per leaf) in $lab_dir"
@@ -106,4 +110,4 @@ echo "Lab is up. Controller access (from a container on network $(lab_network)):
 for sw in $(lab_switches); do
 	printf '  %-8s redis %s:%s\n' "$sw" "$(switch_mgmt_ip "$sw")" "$fwd_port"
 done
-echo "Webmesh API: http://localhost:8092"
+echo "Webmesh API: http://localhost:$WEBMESH_HOST_PORT"

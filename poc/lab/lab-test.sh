@@ -85,7 +85,7 @@ for pkg in $pkgs; do
 	docker run --rm --network "$(lab_network)" \
 		-e ALLIUM_LAB_SWITCHES="$switches" \
 		-e ALLIUM_LAB_TOPOLOGY=/lab/topology.yml \
-		-e ALLIUM_LAB_WEBMESH=http://webmesh:9090 \
+		-e ALLIUM_LAB_WEBMESH=http://webmesh:$WEBMESH_PORT \
 		-e ALLIUM_LAB_TRAFFIC="$traffic" \
 		-v "$lab_dir/topology.yml:/lab/topology.yml:ro" \
 		-v "$bin:/tests:ro" -w "/src/$pkg" -v "$PWD:/src:ro" \
