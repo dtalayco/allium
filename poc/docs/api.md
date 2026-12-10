@@ -44,8 +44,9 @@ Without `-topology`, nothing is compared with intent: `/diff` has
 `"intended": false` and no discrepancies, and no Link is marked
 intended.
 
-Against the lab, `make controller-up` does this in a container on the lab
-network and publishes the API and the UI at `http://localhost:48080`.
+Against the lab, `make controller-up` does this in a container on the
+lab network, in the background, and publishes the API and the UI at
+`http://localhost:48080`. Its output goes to `ALLIUM_LOG_FILE`.
 `ALLIUM_PORT` (see `allium-defaults.conf`) changes the port.
 
 ## Conventions

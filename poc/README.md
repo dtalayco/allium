@@ -7,36 +7,30 @@ milestones and architecture in full.
 
 ## Quick Start
 
-Assuming you have the sonic-lab code checked out into `~/work/sonic-lab`,
-run these from the repository root:
-
-```sh
-export SONIC_LAB=~/work/sonic-lab
-cd poc
-make topo-up
-```
-
 All `make` commands in this README run from `poc/`, where the
 Makefile is.
 
-In about a minute, the lab containers will come up. Then start the
-controller against the lab:
+Allium's settings live in `poc/allium-defaults.conf`: the ports, the
+sonic-lab checkout (`~/work/sonic-lab` by default), the controller's
+log file. `~/.config/allium.conf` overlays it, and the environment
+wins over both. `make help` lists every target.
+
+With a sonic-lab checkout in place:
 
 ```sh
-make controller-up
+make lab-up
 ```
 
-It runs in the foreground. From another terminal, query its API:
+In about a minute the lab is up and the controller runs in the
+background. Its output goes to the log file (`/tmp/allium.log` by
+default); follow it with `tail -f`. `make lab-down` stops the
+controller and takes the lab down.
 
-```sh
-curl -s localhost:48080/api/v1/diff
-```
-
-Stop the controller with Ctrl-C. See [Controller](#controller) for
-what it does and `docs/api.md` for the API.
-
-Clean up with `make stop`: it stops the controller container, if one
-is running, and takes the lab down. `make help` lists every target.
+Open the web interface at `http://localhost:48080`. The map draws
+the network graphically: Devices, Links, live rates and the heat
+ramp. The **Networks** tab creates, previews and applies Virtual
+Networks, and reports each one's status and drift. See
+[Controller](#controller) and `docs/api.md` for the details.
 
 ## Approach
 
@@ -100,7 +94,7 @@ heat map page at its root (see [Heat map](#heat-map)), and — since M4
 | `internal/labtest` | Helpers for tests against the live lab |
 | `internal/redis` | Minimal Redis client, and an in-memory test server |
 | `web/` | The heat map: one static page, plain JS, a pinned CDN graph library, embedded in the binary |
-| `lab/` | Scripts that wrap sonic-lab and run against it (`make topo-up`, `make topo-down`, `make lab-test`, `make controller-up`, `traffic.sh`, `flap.sh`, `demo.sh`) |
+| `lab/` | Scripts that wrap sonic-lab and run against it (`make lab-up`, `make topo-up`, `make controller-up`, `make lab-down`, `make topo-down`, `make lab-test`, `traffic.sh`, `flap.sh`, `demo.sh`) |
 
 ## Dependencies
 
@@ -138,12 +132,15 @@ Unit tests need no lab.
 
 ## Lab
 
-Point `SONIC_LAB` at your sonic-lab checkout and bring the lab up:
+Bring the lab up (`SONIC_LAB` comes from the conf, `~/work/sonic-lab`
+by default; export it to point elsewhere):
 
 ```sh
-export SONIC_LAB=~/work/sonic-lab
 make topo-up
 ```
+
+`make lab-up` runs `topo-up` and then `controller-up`: the lab and
+the controller together, the main flow.
 
 `make topo-up`:
 
@@ -159,13 +156,14 @@ make topo-up
 
 It takes about 40 seconds and is safe to re-run on a running lab.
 `make topo-down` removes the lab's containers and volumes.
+`make lab-down` stops the controller first, then does this.
 
 `make lab-test` runs the integration tests (`TestLab*`) against the
 running lab. It builds the test binaries for Linux and runs them in a
 container on the lab network.
 
-`make controller-up` runs the controller against the running lab.
-See [Controller](#controller).
+`make controller-up` runs the controller against the running lab, in
+the background. See [Controller](#controller).
 
 Settings, all optional:
 
@@ -178,11 +176,13 @@ Settings, all optional:
 | `REDIS_FWD_PORT` | 6380 | TCP port for each switch's Redis forwarder |
 | `COUNTER_POLL_MS` | 1000 | Port counter poll interval |
 
-Ports resolve from config files, not only the environment:
+Settings resolve from config files, not only the environment:
 `poc/allium-defaults.conf` holds the schema and the defaults,
 `~/.config/allium.conf` overlays them, and an environment value wins
-over both. `ALLIUM_PORT` is the controller's port: one port serves
-the API and the UI. See `allium-defaults.conf` for the full schema.
+over both. It covers the controller's port (`ALLIUM_PORT`: one port
+serves the API and the UI), the sonic-lab checkout (`SONIC_LAB`), the
+controller's log file (`ALLIUM_LOG_FILE`) and the lab's ports. See
+`allium-defaults.conf` for the full schema.
 
 ### Reaching the switches
 
@@ -214,10 +214,11 @@ limits.
 ## Controller
 
 `make controller-up` runs the controller against the running lab
-(`make topo-up` first). It runs in the foreground:
+(`make lab-up` runs it after the lab). It runs in the background:
 
-* Its log goes to the terminal.
-* Ctrl-C stops it, and its container is removed.
+* Its output goes to the log file, `ALLIUM_LOG_FILE`
+  (`/tmp/allium.log` by default); follow it with `tail -f`.
+* `make lab-down` stops it, and its container is removed.
 
 It builds the `allium` binary for Linux and runs it in a container,
 `allium-controller`, on the lab network, because only that network
