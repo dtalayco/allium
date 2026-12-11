@@ -20,7 +20,7 @@ that establishes the practice.
 
 ## Status and Next Steps
 
-*Last updated: 2026-12-09. Update this section before switching
+*Last updated: 2026-12-10. Update this section before switching
 machines or ending a work session, so the working context travels with
 the repo.*
 
@@ -68,6 +68,10 @@ the repo.*
   `doc/adr/` template and ADR-0001 (PR #70).
 
 **In progress / open threads**
+- Virtual Networks as the motivating concept: brainstorming in
+  `model/virtual-networks.md` (ideas for Allium) and
+  `model/vn-use-cases.md` (cases from practice), to be cut into
+  proposals (P-28 and candidates P-29 to P-32).
 - Whether "Intension" in `design.md` is intentional (P-20).
 - Whether the circuit switching module in `architecture.md` is a v1
   goal or a validation case for the Module design (P-02).

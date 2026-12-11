@@ -1,0 +1,378 @@
+# Virtual Networks: Use Cases From Practice
+
+**Status:** brainstorming, started 2026-12-11. A companion to
+`virtual-networks.md`. Nothing here is decided, and the italic
+vocabulary is the same candidate vocabulary used there.
+
+## Purpose
+
+`virtual-networks.md` holds ideas for how Allium represents a Virtual
+Network. This note holds the other half: real deployments that the
+Virtual Network concept must capture and make easier. Each one is
+analyzed against the function classes in `virtual-networks.md`, to
+find the core architectural features Allium should establish, and to
+find where the ideas break.
+
+Each case follows the same outline:
+
+* **What it is.** The deployment, made specific.
+* **Configuration space.** What an operator actually configures.
+* **Virtual networks already present.** Where the concept already
+  exists, under whatever name the mechanism gives it.
+* **Functions.** The case broken into the function classes.
+* **What Allium must express**, and **questions** the case raises.
+
+Four cases are analyzed: sonic-lab as it is built, the enterprise
+split into functional groups, an EVPN-VXLAN underlay and overlay, and
+a multi-tenant AI cluster. Shorter candidates follow at the end.
+
+## Case 1: sonic-lab As Built
+
+### What it is
+
+The lab the POC runs on ([mestery/sonic-lab](https://github.com/mestery/sonic-lab),
+`tgen` on `main` at `e2c73c7`). It is a useful first case because it
+is concrete and we can measure it. It also already holds more
+virtualization than the POC has used: M4 ran `tgen -s 2 -l 4 -h 2`,
+without the `-srv6` overlay.
+
+### Configuration space
+
+* **Physical.** Switches and Links from `topology.yml`, wired by the
+  webmesh patch panel. Options: spine-leaf, mesh or ring; parallel
+  Links (`-links`); hosts per switch (`-h`); ports per host (`-p`),
+  where each extra port goes to a different switch.
+* **Underlay.** eBGP unnumbered: one ASN per switch, one session per
+  switch-to-switch Link over IPv6 link-local addresses, IPv4 routes
+  with IPv6 next hops (RFC 5549). Each switch has a `/128` loopback,
+  `fd00:0:0:<asn>::1`.
+* **Host addressing.** Each host Link gets its own `/24` and `/64`
+  from two pools (`10.0.0.0/8` and `fd00::/32`), listed in
+  `addressing.txt` and applied by script. Hosts route both pools via
+  their switch.
+* **Advertisement policy.** The `HOST-SUBNETS` route-map advertises
+  any connected subnet inside the pools, except `fd00::/48`, which
+  holds the switch loopbacks and SRv6 locators.
+* **Overlay (`-srv6`).** Every switch gets an SRv6 locator and an End
+  SID. Each leaf (not the spines) gets:
+  * a VRF, `Vrf100`, labelled `vni 100` in FRR;
+  * `Vlan100`, a VLAN interface with no member ports, bound to
+    `Vrf100` and addressed `192.168.<n>.1/24`, used as the VRF's
+    anchor address;
+  * a per-VRF BGP instance with a route distinguisher per switch
+    (`<asn>:100`), one route target shared by all leaves
+    (`65000:100`), and `sid vpn export auto`, so traffic arriving on
+    the VRF's SID is decapsulated into `Vrf100` (End.DT4).
+
+  Spines carry the VPN routes between leaves but hold no VRF. In
+  addition, static seg6 kernel routes reach each remote switch's
+  `2001:db8:<asn>::/64` overlay addresses. sonic-lab's CI checks
+  cross-leaf pings over the overlay.
+
+### Virtual networks already present
+
+The lab has at least three logical networks, although nothing names
+them:
+
+1. **The infrastructure network.** Switch loopbacks, locators and
+   SIDs in `fd00::/48`, carried by the underlay BGP.
+2. **The host network.** Every subnet inside the two pools. Its
+   membership is a *predicate*, "any connected subnet inside the
+   pools", enforced by a route-map. The default fabric network in
+   `virtual-networks.md` is exactly this. P-05's predicate-defined
+   scope already exists here, written in FRR.
+3. **The L3VPN.** `Vrf100` across all leaves, full mesh because every
+   leaf imports and exports the same route target.
+
+Networks 1 and 2 share the global routing table. Only prefix filters
+keep them apart. Network 3 has its own table.
+
+One network goes by five identifiers: the VRF name, FRR's `vni 100`,
+a route distinguisher per switch, the shared route target, and VLAN
+100 (used only as an L3 anchor, with no members). Allium would hold
+one name and derive the rest as realization output.
+
+### Functions
+
+| Function | Host network | L3VPN (`Vrf100`) |
+|---|---|---|
+| Classify | Source address in the pools | Interface bound to `Vrf100` |
+| Carry | Nothing: plain routed IP | SRv6 SID, between leaves (End.DT4) |
+| Separate | Global table, filtered by prefix | The VRF's routing table |
+| Distribute | eBGP, `redistribute connected` via the route-map | BGP VPNv4 with route targets |
+| Interconnect | None needed | None: no route leaking to the global table |
+| Enforce | None | None |
+
+### What Allium must express
+
+* A network whose membership is a predicate over address pools, not
+  a list of ports.
+* An L3 network that spans leaves with no L2 segment at all.
+* Route-target policy as a **connectivity claim**. A shared target
+  means full mesh. Different import and export targets would mean
+  hub and spoke. The claim is the intent; the targets are the
+  mechanism.
+* Two networks in one routing table, kept apart only by filters.
+  This is an isolation claim with no table separation, so checking
+  it needs path analysis.
+
+### Questions
+
+* **A lab-ready isolation test.** Binding a host-facing port to
+  `Vrf100` at runtime (`config interface vrf bind`) would put a host
+  into the L3VPN. Is it then unreachable from the host network, as a
+  VRF should make it? This is a cleaner isolation test than the VLAN
+  matrix, and the lab can run it today.
+* **M6 may not need VXLAN.** `doc/poc.md` names VXLAN/EVPN or a VRF
+  for Virtual Networks that span leaves. sonic-lab already provides
+  an SRv6 L3VPN with a VRF, verified in its CI.
+* **Platform quirks are design knowledge.** The overlay works only
+  with `seg6_enabled` on every interface, IPv6 forwarding on, and
+  `net.vrf.strict_mode` set before zebra installs the End.DT4 route
+  (sonic-lab #49). M4 learned similar lessons (paced writes; never
+  `config vlan del`). See "Uniform Functions or Recipes?" in
+  `virtual-networks.md`.
+
+## Case 2: Functional Separation in an Enterprise
+
+### What it is
+
+The classic design gives each functional group its own VLAN and
+subnet: Marketing, Engineering, HR. Routing between them happens at
+a distribution layer, with ACLs on the routed interfaces. It is
+simple and still common, but current designs have moved on in two
+ways.
+
+### How current practice has changed
+
+Vendor reference designs for campus networks (Cisco's and Juniper's
+validated designs; see Sources) now separate two levels:
+
+* **Macro segmentation.** A VRF per business unit, tenant or
+  regulated environment, carried over an EVPN-VXLAN fabric with an
+  L3 routed underlay. Traffic between VRFs goes through a firewall,
+  or through deliberate route leaking.
+* **Micro segmentation.** Group tags assigned by identity, not by
+  port or subnet. 802.1X or MAC authentication (MAB) places the user
+  or device in a group, and RADIUS pushes the group to the switch.
+  The tag travels in the packet (Cisco TrustSec's SGT, or the
+  group-policy field of VXLAN-GBP, still an IETF draft:
+  `draft-smith-vxlan-group-policy`). Policy is a matrix of group to
+  group, enforced at the edge.
+
+The VLAN still exists, but it is no longer what defines the group.
+Group membership follows a person's identity, not where they plug in.
+
+A current version of the example: Engineering, Marketing and HR are
+VRFs. Contractors and IoT devices are groups inside them. The payroll
+servers in HR are reachable only from the HR finance group. All
+traffic between VRFs passes the firewall.
+
+### Functions
+
+| Function | Macro (VRF) | Micro (groups) |
+|---|---|---|
+| Classify | Port or VLAN at the access switch, from authentication | Identity, from 802.1X or MAB |
+| Carry | VXLAN VNI between VTEPs | Group tag in the packet |
+| Separate | VRF routing tables | None: groups share tables |
+| Distribute | BGP EVPN | Policy server and RADIUS, not routing |
+| Interconnect | Firewall, or route leaking | Not applicable |
+| Enforce | Firewall policy | Group-to-group policy matrix |
+
+### What Allium must express
+
+* Two levels of network, one inside the other: groups inside VRFs.
+  That is nesting, not just connection.
+* Membership classified dynamically, by identity, at admission time
+  rather than in configuration.
+* A *connector* that is a firewall, with its own policy.
+* Isolation within a single routing table (micro segmentation), which
+  is the same shape as the host network and the infrastructure
+  network in Case 1.
+
+### Questions
+
+* Is campus in scope at all? `requirements.md` aims at AI and data
+  center deployments. The pattern still matters there: the tenant
+  persona (UC-04) and delegation (R-042) are macro segmentation, and
+  per-job isolation is micro segmentation (Case 4).
+* Group tags are a policy mechanism, not a forwarding one. Does
+  "Virtual Network" cover them, or is a group something else that
+  attaches to a Virtual Network?
+* Identity-based classification needs an identity source (RADIUS, a
+  directory). Allium would consume it, not own it.
+
+## Case 3: An EVPN-VXLAN Underlay and Overlay
+
+### What it is
+
+A specific design on a SONiC spine-leaf fabric. It is chosen to show
+how encapsulation fits.
+
+* **Underlay.** eBGP unnumbered, as in sonic-lab. Each leaf has a
+  loopback that serves as its VTEP (VXLAN tunnel endpoint) address.
+* **Overlay.** One tenant VRF, `tenant-a`, with an L3 VNI of 50001.
+  Two VLANs inside it: `Vlan10` (L2 VNI 10010) and `Vlan20` (L2 VNI
+  10020), each stretched to whichever leaves have members.
+* **Routing.** Symmetric IRB: each leaf has an anycast gateway on
+  `Vlan10` and `Vlan20` (the same address and MAC everywhere). Routed
+  traffic crosses the fabric in the L3 VNI and is bridged locally at
+  each end.
+* **Control plane.** BGP EVPN: type-2 routes for MAC and IP
+  addresses, type-5 routes for prefixes.
+
+In SONiC's CONFIG_DB this is roughly a `VXLAN_TUNNEL` (the source
+VTEP), a `VXLAN_EVPN_NVO`, a `VXLAN_TUNNEL_MAP` entry for each VLAN
+and VNI pair, and a `vni` field on the `VRF` entry, plus the FRR EVPN
+configuration. These names come from SONiC's EVPN-VXLAN design and
+must be confirmed against the lab image.
+
+### Virtual networks already present
+
+Three, nested:
+
+* **Two L2 segments** (`Vlan10`, `Vlan20`), each a bridge domain
+  stretched across leaves.
+* **One L3 tenant network** (`tenant-a`) that contains both segments.
+  The anycast gateways are a distributed *connector* between the
+  segments, inside the tenant.
+* **The underlay**, which carries all of it. Its members are the
+  VTEPs, not the hosts.
+
+### Functions
+
+| Function | L2 segment (`Vlan10`) | Tenant VRF (`tenant-a`) | Underlay |
+|---|---|---|---|
+| Classify | Access port, or tag on a trunk | Anycast gateway's VRF binding | Loopback and fabric Links |
+| Carry | L2 VNI in VXLAN, between VTEPs | L3 VNI in VXLAN, between VTEPs | Plain routed IP |
+| Separate | Bridge domain | VRF routing table | Global table |
+| Distribute | EVPN type-2 | EVPN type-5 (and type-2 host routes) | eBGP |
+| Interconnect | Anycast gateway (IRB) | Border leaf, if any | None |
+
+### How encapsulation fits
+
+Encapsulation changes **where the contract lives**. With VLANs, both
+ends of every trunk Link must agree on what tag 10 means. That is a
+*link contract* in `model/composition.md`'s sense. With VXLAN, only
+the two VTEPs must agree on what VNI 10010 means. The spines between
+them see only the underlay's IP packet.
+
+So the contract moves from a Link to a pair of tunnel endpoints,
+across a path through another network. `model/composition.md` has no
+such contract today. It would need a *tunnel contract*: the endpoints
+agree, and the underlay must deliver between them. The overlay
+network's Links are paths through the underlay network. This is the
+*stack* relation in `virtual-networks.md`.
+
+### What Allium must express
+
+* Nesting (segments inside a tenant) and stacking (the tenant over
+  the underlay), in one model.
+* Tunnel contracts, checked at the endpoints and resting on an
+  underlay reachability claim between VTEPs.
+* Identifiers allocated across the fabric: VNIs, route
+  distinguishers, route targets, VLAN IDs on each leaf. The same
+  collision problem M4 recorded for its per-leaf VLAN allocator.
+
+### Questions
+
+* Does `docker-sonic-vs` forward VXLAN in its data plane? If not, the
+  lab case for encapsulation is Case 1's SRv6 L3VPN, which does work.
+* Symmetric and asymmetric IRB give the same connectivity with
+  different realizations. Is the choice a recipe parameter, or does
+  it surface in intent?
+
+## Case 4: A Multi-Tenant AI Cluster
+
+### What it is
+
+A shared GPU cluster. Current reference designs (see Sources) use
+three fabrics: a front end, a storage back end, and a GPU back end
+running RoCE. Tenants are isolated on the GPU back end with a VRF and
+VNI each, often as pure EVPN type-5 routing with no stretched L2.
+Isolation can be by whole server, or by GPU when tenants share a
+server. Some designs terminate the tenant overlay on a DPU in the
+server rather than on the leaf.
+
+### Why it matters to Allium
+
+This is the deployment `requirements.md` aims at (UC-07), and it
+combines things the other cases keep apart:
+
+* **Treatment rides with the network.** RoCE needs a lossless class
+  (PFC, ECN, DCQCN) end to end. A tenant's network is also a
+  Treatment domain.
+* **Members are inside hosts.** With GPU-level isolation, or overlay
+  termination on the DPU, membership is decided in the server. This
+  is "Networks Inside a Host" in `virtual-networks.md`, and the host
+  side of ADR-0002.
+* **Lifecycle follows jobs.** Tenant isolation is static, but some
+  operators want isolation per job. One vendor describes moving from
+  tenant-aware to job-aware isolation. A Virtual Network created and
+  deleted by a scheduler is the automation persona's use case.
+* **Several fabrics, one tenant.** A tenant spans the front-end,
+  storage and GPU networks, with different realizations on each.
+
+### Questions
+
+* Is a tenant one Virtual Network that spans three fabrics, or three
+  Virtual Networks with a common owner?
+* How do Treatment claims (lossless, latency) attach to a Virtual
+  Network, and how are they verified on a lab that does not model
+  queuing (`docker-sonic-vs`)?
+
+## Other Candidates
+
+Not yet analyzed:
+
+* **A Kubernetes cluster network** with BGP to the host (as Calico
+  does): pods as members, each node as a router, NetworkPolicy as
+  claims. It tests members as POPs, and migration.
+* **Containers on one server, then two.** Two containers on `host1`
+  in network `red`, joined by a Linux bridge. One moves to `host3` on
+  another leaf. The realization changes from a bridge to a VLAN plus
+  routing, or to an overlay. The intent stays the same only if
+  members are POPs rather than switch ports.
+* **A "physical subnet".** Two groups of ports on the same switches,
+  untagged, kept apart by ACL rules.
+* **Air-gapped networks** on shared hardware, such as a regulated
+  zone: the strongest negative claim, including through the
+  management network.
+* **External connectivity.** A border leaf peering with an ISP, or a
+  data center interconnect: an edge connector to a domain Allium does
+  not manage.
+* **The out-of-band management network**, which Allium itself depends
+  on (P-24).
+
+## Across the Cases
+
+| Function | Values seen |
+|---|---|
+| Classify | Port; VLAN tag; address pool; VRF binding; identity; process or namespace |
+| Carry | Nothing; 802.1Q tag; VXLAN VNI; SRv6 SID; group tag |
+| Separate | Bridge domain; routing table; prefix filter; policy only |
+| Distribute | Flood and learn; eBGP; BGP EVPN; BGP VPN; RADIUS and a policy server |
+| Interconnect | IRB or anycast gateway; route leaking; firewall; border leaf |
+| Enforce | ACL; firewall policy; group policy matrix |
+
+Three relations between networks appear in every case except the
+simplest: **nesting** (segments inside a tenant, groups inside a
+VRF), **connection** (gateways, firewalls) and **stacking** (an
+overlay over an underlay). Isolation inside a single routing table,
+kept by filters alone, appears in Cases 1 and 2. That kind of
+isolation is the hardest to check.
+
+## Sources
+
+* sonic-lab: `tgen/README.md` and `tgen/internal/writer/writer.go`,
+  upstream `main` at `e2c73c7`.
+* Cisco, [Secure Networking Cloud-Managed Campus Deployment Guide](https://www.cisco.com/c/en/us/td/docs/solutions/CVD/Campus/Cisco-Secure-Networking-Cloud-Managed-Deployment-Guide.html):
+  VRF macro segmentation and TrustSec micro segmentation over
+  EVPN-VXLAN.
+* Juniper validated design, [campus fabric IP Clos with VXLAN-GBP microsegmentation](https://juniper.net/documentation/us/en/software/jvd/jvd-campus-fabric-ipclos-microsegmentation-vxlan-gbp/jvd-campus-fabric-ipclos-microsegmentation-vxlan-gbp.pdf).
+* Juniper, [EVPN/VXLAN GPU Backend Fabric – GPU Multitenancy](https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_gpu_multitenancy.html).
+* Cisco blog, [tenant-aware to job-aware isolation in shared AI clusters](https://blogs.cisco.com/datacenter/from-tenant-aware-to-job-aware-scaling-shared-ai-clusters-with-cisco-nexus-one).
+
+The campus and AI sources are vendor documents, so they are biased
+towards each vendor's own products. They are used here for the shape
+of current designs, not for any product's claims.
