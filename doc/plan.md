@@ -69,8 +69,9 @@ the repo.*
 
 **In progress / open threads**
 - Virtual Networks as the motivating concept: brainstorming in
-  `model/virtual-networks.md`, to be cut into proposals (P-28 and
-  candidates P-29 to P-32).
+  `model/virtual-networks.md` (ideas for Allium) and
+  `model/vn-use-cases.md` (cases from practice), to be cut into
+  proposals (P-28 and candidates P-29 to P-32).
 - Whether "Intension" in `design.md` is intentional (P-20).
 - Whether the circuit switching module in `architecture.md` is a v1
   goal or a validation case for the Module design (P-02).

@@ -414,6 +414,7 @@ explicit overrides.
 **Brainstorming.** `model/virtual-networks.md` collects the wider
 questions: untyped Links and profiles, networks inside a host,
 connectors between networks, and a hierarchy of route distribution.
+`model/vn-use-cases.md` analyzes real deployments against those ideas.
 
 **Leaning.** None yet. This entry records brainstorming, not a
 direction.
