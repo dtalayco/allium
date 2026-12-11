@@ -14,12 +14,14 @@ built one: a VLAN with members and a gateway on one leaf. The VLAN
 matrix then showed that the VLAN's mechanisms produce behavior no
 single configuration states (`poc-notes/m4-vlan-matrix.md`).
 
-The owner's notes of 2026-12-09 widen the question: whether a
-"physical network" exists at all, whether Links have types, networks
-inside a server, how networks connect to one another, and where route
-distribution sits. This note collects those questions, the ideas they
-prompted, worked examples to test them, and how the idea reaches
-across the project. The aim is to cut the next proposals from it.
+The owner's notes of 2026-12-09 widen the question: how relevant is
+the "physical network" when it is only through the definition of
+abstract (virtual) networks that connectivity is determined, whether
+Links have types, networks inside a server, how networks connect to
+one another, and where route distribution sits. This note collects
+those questions, the ideas they prompted, worked examples to test
+them, and how the idea reaches across the project. The aim is to cut
+the next proposals from it.
 
 ## The Balance to Keep
 
@@ -34,14 +36,20 @@ use. Two tests keep the balance:
   than they do now. L3 is the main tool for connectivity rules, and
   Allium must not make it worse.
 
-## There Is No Physical Network
+## Focus on Virtual Networks, not the Physical Network
 
-In one sense there is no physical network. A packet moves from one
-port to another only because rules in the Devices along the way send
-it there. A Link gives *potential* adjacency, and every actual
-reachability is granted by rules. `model/composition.md` already
-works this way: the network is the Device functions plus the `link`
-map, and the only thing passed between Devices is the packet.
+In one sense there is no physical network: it is the application of
+rules that determine packet forwarding (not physical connections). Of
+course the absence of a physical connection may prevent forwarding,
+but if this is not a fault condition, it isn't of much interest. The
+task will likely be, in that case, to decompose the physical network
+into disjoint ("air gapped") pieces each of which is managed
+independently (by defining and managing indpendent virtual networks).
+
+A Link gives *potential* adjacency, and every actual reachability is
+granted by rules. `model/composition.md` already works this way: the
+network is the Device functions plus the `link` map, and the only
+thing passed between Devices is the packet.
 
 The practical form of this idea is a *default fabric network*: an
 explicit Virtual Network that states what the fabric does today (for
@@ -73,11 +81,14 @@ The differences people mean are real, but they belong elsewhere:
   on the far end of a port. There are three kinds of evidence:
   self-report (the LLDP system capabilities field, a BGP session),
   declaration by an operator, and inference from discovery. They can
-  disagree, and disagreement is itself a drift signal.
+  disagree, and disagreement is itself a drift signal. 
+* **The assignment of a role** is relevant in two ways: it provides
+  a shorthand for the specification for configuration; it specifies
+  acceptable behavior which the controller must be able to detect.
 
 Answering "no" has a cost. Operators think in port types such as
-trunk, access and routed, and the UX has to meet them there. Profiles
-are how.
+trunk, access and routed, and the UX has to meet them there. Profiles,
+as described below, are how this should be done.
 
 ## Profiles: Conventions, Not Types
 
@@ -106,15 +117,17 @@ interface kinds (VLAN members, VLAN interfaces) in the model. If
 profiles carry those distinctions, R-003 may narrow to physical
 interfaces, sub-interfaces and aggregates. That is open.
 
-## What a Virtual Network Is Made Of
+## Example Constructions of Virtual Networks
 
-Candidate parts, to be tested by the examples below:
+This section identifies examples of what the concept of Virtual
+Network must capture and make easier. This is to help identify the
+core architectural features that should be established.
 
 * *Members.* The endpoints: Interfaces, or POPs (a process or a
   network namespace). The choice matters for migration (see "Networks
-  Inside a Host").
-* *Segment.* L2 adjacency: a broadcast domain in which members reach
-  each other without a router.
+  Inside a Host"). Consumers/producers of packets.
+* *Segment.* L2 adjacency (for example): a broadcast domain in which 
+  members reach each other without a router.
 * *Prefix.* An address block whose reachability comes from routing.
 * *Claims.* What the Virtual Network promises, stated explicitly
   (R-006). Claims are positive ("members reach each other") or
@@ -263,7 +276,7 @@ itself cannot override. Otherwise the controller can cut itself off.
 | **Routing** | P-21's per-network option is already shaped like this. The three-layer split of route distribution refines it. |
 | **Testing** | The VLAN matrix is a ready test oracle: 20 measured reachability results to score a claim checker against. |
 
-## Prior Art
+## Existing Approaches
 
 Read these before cutting proposals:
 
