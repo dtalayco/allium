@@ -26,8 +26,9 @@ the next proposals from it.
 The work has two halves, kept in two notes:
 
 * **This note: ideas for Allium.** How Allium might represent a
-  Virtual Network: its parts, the function classes it is built from,
-  how networks compose, and how realization works. This is the road
+  Virtual Network: its parts, how endpoints are identified and bound
+  to it, the function classes it is built from, how networks compose,
+  and how realization works. This is the road
   to a rough schema.
 * **[vn-use-cases.md](vn-use-cases.md): cases from practice.** Real
   deployments the concept must capture and make easier, each analyzed
@@ -135,7 +136,13 @@ in `vn-use-cases.md` test them.
 
 * *Members.* The endpoints: Interfaces, or POPs (a process or a
   network namespace). The choice matters for migration (see "Networks
-  Inside a Host"). Consumers/producers of packets.
+  Inside a Host"). Consumers/producers of packets. "Endpoints:
+  Identity, Attachment and Binding" below argues that a member is
+  better named by identity than by where it attaches.
+* *Admission.* Which identities may join, with what attributes, and
+  on what evidence. Intent, like claims.
+* *Bindings.* Which identity is attached where, with which address,
+  right now. Discovered State, never intent.
 * *Segment.* L2 adjacency (for example): a broadcast domain in which
   members reach each other without a router.
 * *Prefix.* An address block whose reachability comes from routing.
@@ -179,6 +186,204 @@ The matrix measured that `blue` is reachable from every host. With
 claims explicit, the preview would say so: `blue` is joined to the
 default network through `leaf1`'s gateway. Today nothing states it.
 
+## Endpoints: Identity, Attachment and Binding
+
+`vn-use-cases.md`, Case 2, found that in current designs group
+membership follows a person's identity, not the port they plug into.
+That finding reaches further than campus networks, and should inform
+the schema directly.
+
+### Four things a member welds together
+
+Traditional designs make one choice and get four things: a port is
+in a VLAN, the VLAN is a subnet, the subnet is a group. Mobility,
+the overlap of cellular and wired or Wi-Fi networks, and identity
+based policy pull them apart:
+
+* *Identity.* Who or what the endpoint is: a certificate, a user, a
+  SIM, a workload identity, a job. It is stable across moves.
+* *Authorization.* The decision that this identity may be a member
+  of this network, with these attributes (a group, a Treatment), for
+  this long. It can be revoked.
+* *Attachment.* Where the endpoint enters the network right now: a
+  switch port, a Wi-Fi access point, a cellular base station, a
+  namespace on a host. It is physical, or close to it, and it
+  changes.
+* *Address.* How others reach it: a MAC, an IP address, a POP in the
+  glossary's sense. It may or may not change when attachment does.
+
+The glossary's POP covers the address side: "an addressable entity on
+a network". Nothing in the glossary covers the identity side, and two
+existing proposals use the word for other things. P-13 is about
+*Device* identity and admission (switches), and P-18 is about
+*operator* authorization (who may change what). Endpoint identity and
+admission is a third subject, with no proposal yet.
+
+### Attachment points and anchors
+
+The owner's question about a VTEP fits here. A VTEP is an entry point
+into a logical network, and each instance is bound to a Device. In
+the terms above it is an *attachment point*: where *classify* runs,
+and where identity is first bound to a network.
+
+Mobility adds a second role, the *anchor*: the place an address is
+tied to while attachment moves. When the two are separate, a move
+changes the attachment and leaves the address alone.
+
+| System | Attachment point | Anchor |
+|---|---|---|
+| EVPN-VXLAN fabric | Leaf (VTEP) | None: the anycast gateway is everywhere, and MAC mobility updates the attachment |
+| Campus Wi-Fi with a controller | Access point | Wireless controller, or the switch where the tunnel ends |
+| 5G core | Base station (gNB) | UPF (the PDU session anchor) |
+| LISP | Edge router | Mapping system (identifier to locator) |
+| Kubernetes | Node | None: pod addresses change on reschedule, and identity comes from labels |
+
+The schema question is which of these Allium names. The leaning: the
+attachment point is a Device function the compiler configures; the
+anchor is a property of a recipe; both are visible in Discovered
+State, because they are where a move shows up.
+
+### How an identity is bound to an address
+
+The binding is built in steps, by different systems, and each step
+trusts the one before:
+
+| Step | What happens | Examples |
+|---|---|---|
+| 1. Present | The endpoint offers a credential | EAP-TLS certificate, SIM, a MAC address only (MAB), workload attestation (SPIFFE), a scheduler's job record |
+| 2. Authenticate | The attachment point relays it to an identity source | 802.1X with RADIUS, 5G AKA, a Kubernetes API server |
+| 3. Authorize | The source returns network attributes | RADIUS attributes (VLAN, VRF, group tag, ACL), a 5G slice and data network, pod labels |
+| 4. Classify | The attachment point puts the endpoint in the network | Dynamic VLAN, group tag on the port, PDU session, CNI attach |
+| 5. Address | An address is assigned or claimed | DHCP, SLAAC, IPAM, the 5G SMF |
+| 6. Bind | The attachment point records and enforces the pairing | DHCP snooping table with source guard, SAVI, MACsec after 802.1X |
+| 7. Propagate | The binding reaches the places that enforce policy | EVPN type-2 (MAC and IP), group-tag mappings, a LISP map server, Cilium's IP-to-identity cache |
+| 8. Revoke or refresh | The binding ends or moves | Lease expiry, reauthentication, RADIUS change of authorization, session release, a move |
+
+SAVI's term for step 6 is useful: an address is bound to a *binding
+anchor*, such as a port, a MAC address or a security association
+(RFC 7039, RFC 7513).
+
+The key point: **past step 6, almost nothing sees the identity.**
+Devices downstream see an address, a VNI or a group tag, and act on
+it. Each is a Mark in `background.md`'s sense: it stands for the
+identity, and every decision downstream trusts that the binding was
+correct and is still current. The Marking question ("does the
+receiver read the Mark with the meaning the sender gave it?") becomes
+a security question.
+
+### Where the binding is weak
+
+Each step has a known failure. Most are checkable from configuration
+or from state, which makes them Allium's business:
+
+* **Weak identity.** MAB trusts a MAC address, which anyone can send.
+  Randomized and changing MAC addresses, now on by default in common
+  client operating systems (RFC 9724), break MAB from the other side:
+  a legitimate device looks new.
+* **Authentication without binding.** A port is authenticated, but
+  source addresses are not validated, so the endpoint can use any
+  address after admission. Or a second device hides behind an
+  authenticated one (a hub, or a bridging host) when the port allows
+  many hosts.
+* **Spoofing the address plane.** ARP and ND spoofing, rogue DHCP
+  servers, rogue router advertisements, DHCP starvation. The defenses
+  (DHCP snooping, dynamic ARP inspection, RA Guard, SAVI) exist but
+  must be on, on every attachment point.
+* **Stale bindings.** An address is reused by a new endpoint before
+  every cache has dropped the old identity, so the new holder inherits
+  the old one's access for a while. Mobility and short leases make this
+  frequent. The exposure is the revocation latency (see below).
+* **Trusting Marks from the wrong place.** VXLAN has no
+  authentication: anything that can send to a VTEP's address can
+  inject a packet with any VNI and any group tag. The overlay's
+  isolation rests on an underlay claim: only VTEPs can reach VTEPs. A
+  VLAN double tag on a trunk is the same failure at L2. This is the
+  trust boundary in "Links Are Untyped", and for tunnels the tunnel
+  contract has to carry it.
+* **Attacks on the identity source's protocol.** RADIUS over UDP uses
+  an MD5 construction that an on-path attacker can forge, turning a
+  reject into an accept (Blast-RADIUS, CVE-2024-3596, 2024). The
+  fixes are the Message-Authenticator attribute on every message, and
+  RADIUS over TLS.
+* **Hijacking a move.** EVPN treats a MAC address seen at a new leaf
+  as a move. An endpoint that claims another's MAC address pulls its
+  traffic, until duplicate detection stops it.
+* **Failing open.** When the identity source is unreachable, many
+  designs put endpoints into a fallback network so work can continue.
+  That fallback is a network with real members and real reach. It
+  should be a Virtual Network with explicit claims, not a hidden
+  default (compare the default fabric network above).
+* **The controller as a target.** If Allium holds bindings, or can
+  change them, it becomes a way to grant access. That belongs with
+  P-18 and NFR-004.
+
+In terms of the claim classes in `model/composition.md`, these sort
+as follows:
+
+| Claim | Class |
+|---|---|
+| Every access port in this network validates source addresses | Local |
+| Marks are trusted only across contracted Links and tunnels | Link or tunnel contract |
+| Only VTEPs can reach VTEP addresses through the underlay | Path or ensemble |
+| Bindings on the switches agree with the identity source | Dynamic: drift between two sources of state |
+| A revoked identity stops forwarding within a target time | Dynamic: measured |
+
+### Service levels for endpoints and networks
+
+The glossary defines an SLO against a Flow Requirement, and P-15
+measures per service class. Endpoints and networks need targets of
+their own. Candidates:
+
+* **Time to admit.** From link up (or association) to a reachable,
+  correctly classified endpoint, broken into steps 2 to 7 above. For
+  Case 4 in `vn-use-cases.md`, the same measure is time to provision
+  a job's network.
+* **Admission outcomes.** Success and failure rates by reason; time
+  spent in a fallback network.
+* **Move interruption.** Packets lost, and time unreachable, when an
+  endpoint moves. Includes how fast the binding propagates: the time
+  until every enforcement point has the new attachment.
+* **Revocation latency.** From de-authorization to the last packet
+  forwarded. The security counterpart of time to admit, and the
+  measure of the stale-binding exposure.
+* **Binding accuracy.** The share of bindings in forwarding state that
+  match the identity source, and the age of the oldest mismatch.
+* **Identity source health.** Availability and latency of RADIUS or
+  its equivalent, which every admission depends on.
+* **Per-network data plane.** Latency, jitter, loss, throughput and
+  availability between members, as P-15 already plans per service
+  class. For RoCE tenants, the lossless indicators (pause frames, ECN
+  marks).
+
+Cellular networks already attach targets to a network definition:
+GSMA's Generic Network Slice Template (NG.116) lists attributes such
+as availability, throughput per user and latency for a slice. It is a
+precedent for a Virtual Network that carries its service level in its
+definition, rather than only its Flows.
+
+### What this means for the schema
+
+A sketch to test, not a proposal:
+
+* A Virtual Network's *members* are named by identity, or by a
+  predicate over identities ("anything the identity source puts in
+  group `hr-finance`"). Ports appear only where the identity *is* the
+  port, which is still the common case in a data center fabric.
+* *Admission* is intent: which identity sources are trusted, what
+  evidence is enough (certificate or MAC only), and the fallback when
+  the source is down.
+* *Bindings* are Discovered State, read through Drivers from the
+  switches (FDB, ARP and ND tables, snooping tables, EVPN routes) and
+  from the identity source. Drift between the two is a first-class
+  signal.
+* Claims about admission and binding sit beside the reachability
+  claims, and use the same classes.
+* Service levels attach to the network, not only to Flows.
+
+Allium would consume identity sources, not become one: it reads
+RADIUS accounting, a scheduler, or Kubernetes, the way it reads
+Devices.
+
 ## Function Classes
 
 A small set of function classes recurs in every mechanism examined so
@@ -187,7 +392,9 @@ the vocabulary used to discuss how Virtual Networks are defined and
 composed:
 
 * *Classify.* Decide which network a packet belongs to as it enters:
-  by port, VLAN tag, address, VRF binding, identity or process.
+  by port, VLAN tag, address, VRF binding, identity or process. This
+  is where an identity is bound to a network, at an attachment point
+  (see "Endpoints").
 * *Carry.* Keep membership as the packet passes between Devices:
   nothing (a dedicated port or Link), a tag, an encapsulation header,
   or a group tag.
@@ -380,6 +587,8 @@ itself cannot override. Otherwise the controller can cut itself off.
 | **Compiler and realization** | P-28's third question becomes a compiler question: one intent, several realizations. If the recipe leaning holds, the compiler chooses among recipes rather than synthesizing, and identifiers (VLAN IDs, VNIs, route distinguishers and targets) are allocated across the fabric. M6 is the natural test. |
 | **UX** | Preview gains a level above M4's per-Device steps: the change in claims ("`blue` gains a member; `blue` stays reachable from the default network"). The main view could be the graph of networks and connectors, with the physical map as a drill-down. Profiles show their expansion. Views and drift per Virtual Network (R-040, R-044) follow. |
 | **Administration** | The Virtual Network is the natural unit of delegation (R-042) and of scope (P-05). P-28 depends on P-05 more than the documents say today. |
+| **Endpoint identity and security** | Members named by identity need admission intent, identity sources Allium reads, and bindings as Discovered State. Binding weaknesses (no source validation, Marks trusted from anywhere, failing open) become checkable claims. Endpoint identity is distinct from P-13 (Devices) and P-18 (operators). |
+| **Telemetry and SLOs** | Service levels attach to networks and to the endpoint lifecycle (time to admit, move interruption, revocation latency, binding accuracy), not only to Flows. P-15's per-class plan extends to them. |
 | **Routing** | P-21's per-network option is already shaped like this. The three-layer split of route distribution refines it. |
 | **Testing** | The VLAN matrix is a ready test oracle: 20 measured reachability results to score a claim checker against. |
 
@@ -400,6 +609,11 @@ Read these before cutting proposals:
 * **Vendor validated designs** (Cisco CVDs, Juniper JVDs): recipes in
   practice, and the source of the current designs in
   `vn-use-cases.md`.
+* **Identity and binding:** 802.1X and RADIUS; SAVI (RFC 7039 and
+  its companions) for binding addresses to anchors; LISP's split of
+  identifier from locator; the 5G core's PDU sessions, anchors and
+  slices; SPIFFE for workload identity; Cilium for policy on identity
+  rather than address.
 
 ## Open Questions
 
@@ -422,6 +636,14 @@ Read these before cutting proposals:
   that attaches to one?
 * Can claims be checked over functions alone, or does the checker
   need each mechanism's details?
+* Is a member an identity, a POP, or an Interface? Can one schema
+  hold all three, with the port as the degenerate identity?
+* Which identity sources does Allium read in v1, if any? A data
+  center fabric may have none beyond the port and the scheduler.
+* Does the glossary need a defined term for endpoint identity,
+  alongside POP?
+* How are service levels for networks and endpoints stated, and do
+  they share P-15's machinery?
 
 ## Next Steps
 
@@ -432,7 +654,9 @@ Read these before cutting proposals:
      R-003's tension;
    * P-30, composing networks: connect, nest and stack;
    * P-31, a hierarchy of route distribution, extending P-21;
-   * P-32, networks inside a host, extending P-03.
+   * P-32, networks inside a host, extending P-03;
+   * P-33, endpoint identity, admission and binding, beside P-13 and
+     P-18, with endpoint service levels as a question for P-15.
 
    The function classes and the recipe leaning feed P-28's third
    question directly.
@@ -459,6 +683,10 @@ Read these before cutting proposals:
    network (`vn-use-cases.md`, Case 1).
 7. Namespace discovery in #60: the host Driver reads namespaces and
    veth pairs, read-only, after the lab privilege check.
+   A binding check goes with it: list what binding state the SONiC
+   Driver can read today (FDB, neighbor tables, EVPN routes) and
+   whether `docker-sonic-vs` supports 802.1X or source validation at
+   all. That decides how much of "Endpoints" the lab can test.
 8. Reframe M6 as P-28's third-question test: one intent for `blue`,
    two realizations (a VLAN on one leaf, and the SRv6 L3VPN that
    sonic-lab already provides), the same claims verified both times.

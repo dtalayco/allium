@@ -22,9 +22,10 @@ Each case follows the same outline:
 * **Functions.** The case broken into the function classes.
 * **What Allium must express**, and **questions** the case raises.
 
-Four cases are analyzed: sonic-lab as it is built, the enterprise
-split into functional groups, an EVPN-VXLAN underlay and overlay, and
-a multi-tenant AI cluster. Shorter candidates follow at the end.
+Five cases are analyzed: sonic-lab as it is built, the enterprise
+split into functional groups, an EVPN-VXLAN underlay and overlay, a
+multi-tenant AI cluster, and endpoints that move between Wi-Fi and
+cellular access. Shorter candidates follow at the end.
 
 ## Case 1: sonic-lab As Built
 
@@ -189,6 +190,31 @@ traffic between VRFs passes the firewall.
 * Isolation within a single routing table (micro segmentation), which
   is the same shape as the host network and the infrastructure
   network in Case 1.
+* Members named by identity, with the port as only the attachment
+  point.
+
+### Endpoints
+
+This case is where identity separates from attachment, and it
+prompted "Endpoints: Identity, Attachment and Binding" in
+`virtual-networks.md`. Here the chain is concrete:
+
+1. A laptop connects to an access port and presents a certificate
+   (EAP-TLS over 802.1X).
+2. The switch relays it to RADIUS, which returns the VRF
+   (Engineering), a group tag (Contractor) and perhaps an ACL.
+3. The laptop gets an address from DHCP. With DHCP snooping and
+   source guard on, the switch binds that address to the port and MAC
+   address; without them, it binds nothing.
+4. The fabric learns the MAC and IP address and advertises them in
+   EVPN. Group policy elsewhere keys on the address or the tag.
+5. When the user leaves, the lease expires or RADIUS sends a change
+   of authorization. Until every cache drops the binding, the address
+   still carries the old access.
+
+A printer that cannot do 802.1X joins by MAB, on its MAC address
+alone. That is the weakest binding in the design, and in current
+designs it lands in a restricted group for that reason.
 
 ### Questions
 
@@ -321,6 +347,78 @@ combines things the other cases keep apart:
   Network, and how are they verified on a lab that does not model
   queuing (`docker-sonic-vs`)?
 
+## Case 5: Endpoints That Move Between Wi-Fi and Cellular
+
+### What it is
+
+A site with an enterprise Wi-Fi network and a private 5G network,
+such as a factory or a hospital. A handheld device has both radios.
+It roams between access points, and between Wi-Fi and 5G, and must
+stay in the same network (the "clinical devices" group) with the same
+policy. This case tests mobility and identity together. It is not a
+proposal that Allium manage a cellular core: the 5G system is a
+domain Allium does not manage, joined by an edge connector.
+
+The 5G terms below are summarized from 3GPP's system architecture
+(TS 23.501) from memory, and should be checked against it before
+anything relies on them.
+
+### Virtual networks already present
+
+The 5G system is a Virtual Network system with its own vocabulary:
+
+* A *PDU session* is membership: one endpoint in one data network.
+* The *data network name* (DNN) and the *slice* (S-NSSAI) name the
+  network, and the slice carries service level attributes.
+* The *UPF* that anchors the session holds the endpoint's address.
+  Handover between base stations changes the GTP-U tunnel from the
+  base station to the anchor, not the address.
+* The UPF's interface towards the data network (N6) is where the
+  session leaves the cellular domain, often into a VRF on the
+  enterprise fabric.
+
+On the Wi-Fi side, the access point is the attachment point. The
+anchor is the wireless controller, or the switch where the access
+point's tunnel ends, or nothing, when traffic is bridged locally and
+EVPN MAC mobility tracks the move.
+
+### Functions
+
+| Function | Wi-Fi side | 5G side |
+|---|---|---|
+| Classify | Identity, from 802.1X at association | Identity (SIM), from 5G authentication; the session's DNN and slice |
+| Carry | Tunnel from access point, or VXLAN from the access switch | GTP-U from base station to UPF |
+| Separate | VRF on the fabric | Per-session state in the UPF; slice resources |
+| Distribute | EVPN, with MAC mobility | The 5G control plane (SMF), not routing |
+| Interconnect | Fabric gateway | UPF to the enterprise VRF (N6) |
+| Enforce | Group policy | The 5G policy function (PCF), then group policy past N6 |
+
+### What Allium must express
+
+* One member, two attachments, perhaps at once. The identity is the
+  member; each attachment is a binding.
+* An anchor in a domain Allium does not manage, behind an edge
+  connector, with claims that cross it ("clinical devices reach the
+  records servers by either access").
+* The same identity proven by different credentials on each side:
+  a certificate on Wi-Fi, a SIM on 5G. Both identity sources must map
+  to one member. (Some designs use SIM credentials on Wi-Fi as well,
+  with EAP-AKA'.)
+* Service levels per network that hold across a move: interruption
+  during handover, and latency after it.
+
+### Questions
+
+* Does the address survive a move between Wi-Fi and 5G? Usually not:
+  each side assigns its own. Then the move is a new binding, and
+  continuity is the endpoint's problem (an application retry, or
+  multipath transport). Allium's claim would be about membership and
+  policy, not the address.
+* Is the edge connector to the cellular domain just a VRF hand-off,
+  or does Allium need to read session state from it to check claims?
+* Slices carry service level attributes in their definition (GSMA
+  NG.116). Is that the model for Virtual Network SLOs?
+
 ## Other Candidates
 
 Not yet analyzed:
@@ -362,6 +460,22 @@ overlay over an underlay). Isolation inside a single routing table,
 kept by filters alone, appears in Cases 1 and 2. That kind of
 isolation is the hardest to check.
 
+How an endpoint's identity is bound to the network, case by case:
+
+| Case | Identity | Attachment point | Address from | Binding enforced by |
+|---|---|---|---|---|
+| 1. sonic-lab | None: the address is the identity | Leaf port | Script, from `addressing.txt` | Nothing |
+| 2. Enterprise | Certificate or MAC address | Access port | DHCP | Snooping and source guard, if on |
+| 3. EVPN-VXLAN | Port or VLAN | Leaf (VTEP) | Host configuration or DHCP | EVPN learning; MAC mobility |
+| 4. AI cluster | Tenant or job, from a scheduler | Leaf port, or a DPU | IPAM | Leaf or DPU configuration |
+| 5. Wi-Fi and 5G | Certificate, or SIM | Access point, or base station | DHCP, or the 5G SMF | Snooping on Wi-Fi; the session on 5G |
+
+Only Cases 2 and 5 have an identity separate from the port or the
+address. In the data center cases the port is the identity, and the
+binding rests on cabling and configuration being right. That is
+where Allium's checks already apply. Case 1 binds nothing: any host
+can use any address in the pools.
+
 ## Sources
 
 * sonic-lab: `tgen/README.md` and `tgen/internal/writer/writer.go`,
@@ -372,6 +486,15 @@ isolation is the hardest to check.
 * Juniper validated design, [campus fabric IP Clos with VXLAN-GBP microsegmentation](https://juniper.net/documentation/us/en/software/jvd/jvd-campus-fabric-ipclos-microsegmentation-vxlan-gbp/jvd-campus-fabric-ipclos-microsegmentation-vxlan-gbp.pdf).
 * Juniper, [EVPN/VXLAN GPU Backend Fabric – GPU Multitenancy](https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_gpu_multitenancy.html).
 * Cisco blog, [tenant-aware to job-aware isolation in shared AI clusters](https://blogs.cisco.com/datacenter/from-tenant-aware-to-job-aware-scaling-shared-ai-clusters-with-cisco-nexus-one).
+
+* IETF, [RFC 7039: Source Address Validation Improvement (SAVI) Framework](https://www.rfc-editor.org/rfc/rfc7039),
+  and [RFC 6620: FCFS SAVI](https://www.rfc-editor.org/info/rfc6620):
+  binding addresses to anchors.
+* IETF, [RFC 9724: State of Affairs for Randomized and Changing MAC Addresses](https://www.rfc-editor.org/info/rfc9724).
+* [Blast-RADIUS](https://blastradius.fail/) (CVE-2024-3596), and
+  Cloudflare's [write-up](https://blog.cloudflare.com/radius-udp-vulnerable-md5-attack).
+* GSMA, [NG.116 Generic Network Slice Template](https://www.gsma.com/newsroom/wp-content/uploads//NG.116-v10.0.pdf),
+  v10.0: availability, throughput and latency attributes for a slice.
 
 The campus and AI sources are vendor documents, so they are biased
 towards each vendor's own products. They are used here for the shape
