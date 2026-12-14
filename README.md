@@ -4,58 +4,63 @@
 
 # Allium
 
-Allium is an aspirational open source network controller. Initially, it will focus on managing SONiC switches. The motivation and philosophy are outlined in [the background document](https://github.com/dtalayco/allium/blob/main/doc/background.md) in the doc directory of this repo.
+Allium is an aspirational open source network controller. Initially,
+it will focus on managing SONiC switches. The motivation and
+philosophy are outlined in [the background
+document](https://github.com/dtalayco/allium/blob/main/doc/background.md)
+in the doc directory of this repo.
 
 The proof of concept lives in [`poc/`](poc/README.md), and its README
-has the quick start.
+has a quick start guide.
 
 ## Overview
 
-**The goal.** Users describe the networks they want: who may reach
-whom, and with what service. Allium turns that description into
-consistent configuration across every switch, and proves the result
-holds as the network runs and fails. The aim is clean abstractions
-with a small core that extends to new devices, protocols and
-telemetry without changing.
+**The goal.** Given a physical network visible to the Allium
+controller, users describe the networks they want: who may reach
+whom, and with what service. Allium is built on a small core of
+clean abstractions. An extensible driver model admits new devices,
+protocols and telemetry from edge to core.
 
-**The thesis.** Every switch decides with local information, but the
-network's behavior comes from how those decisions compose. A packet
-is forwarded correctly only if every Device on its path agrees on the
-tables, the meaning of each mark and the treatment of each queue.
-Even when they agree, behavior can emerge that no single
-configuration states: PFC deadlocks, ECMP polarization, a VLAN that
-is reachable from every host although nothing said it should be (the
-POC measured that one). Allium's job is to establish that
-consistency, check what can be checked before traffic finds it, and
-detect the rest. See [the background document](doc/background.md).
+Allium turns the user's description into consistent configuration for
+each device, verifying consistency. It monitors the network, giving
+visibility and responding to changes and events.
 
-**Where it is going.** The Virtual Network is the abstraction that
+**The thesis.** Each device in a network uses local information to
+move data, but the network may exhibit emergent behavior from how
+those decisions compose. Combining centralized visibility, ensuring
+state consistency across devices in the network, and managing
+distributed processing for network protocols is necessary for
+optimizing network operations.
+
+Allium's job is to establish state consistency across devices,
+identify what can be found before traffic problems arise, and detect
+and surface issues that cannot be foreseen.
+
+**Where it's going.** The Virtual Network is the abstraction that
 gives the controller its focus:
 
 * [Virtual Networks: Brainstorming Notes](doc/model/virtual-networks.md):
   what a network is made of, how endpoints are identified and bound
   to it, how networks compose, and what can be verified.
 * [Virtual Networks: Use Cases From Practice](doc/model/vn-use-cases.md):
-  real deployments tested against those ideas. The first is MRC over
-  SRv6, the multipath RDMA transport in today's largest AI training
-  clusters, where the NIC writes each packet's path into its
-  destination address. It is a case where Allium could show the
-  paths and check them before a job depends on them.
+  real deployments tested against those ideas. These include MRC over SRv6,
+  enterprise function separation, and WiFi/Cellular mobility.
 
 ## History
+
+### 0.3: Virtual networks and use cases. December 2026
+
+Reviewed POC results towards developing the core concepts for
+virtual networks. Identified candidate use cases for focus.
 
 ### 0.2: POC1. December 2026
 
 The proof of concept ran from 2026-11-30 to 2026-12-09. A Go
 controller was built in `poc/` against the
-[mestery/sonic-lab](https://github.com/mestery/sonic-lab) fabric, one
-milestone at a time: M0 SONiC access, M1 device and link discovery,
-M2 interface telemetry, M3 the link heat map, and M4 Virtual Networks
-with preview, apply, delete and drift reporting. A VLAN reachability
-matrix closed the run with measured evidence. M0 through M2 landed on
-`main` by 2026-12-04. M3, M4 and the matrix ran on the `poc1`
-integration branch, which merged into `main` on 2026-12-09 (PR #75)
-and is now retired, kept for history.
+[mestery/sonic-lab](https://github.com/mestery/sonic-lab) fabric.
+Milestones are denoted M0, M1, etc. A link heat map is rendered
+through the web interface and an initial virtual network creation
+tab is given.
 
 The findings live in [doc/poc-notes/](doc/poc-notes/) (one note per
 milestone, plus the matrix evidence), [verify/ledger.tsv](verify/ledger.tsv)
@@ -66,9 +71,6 @@ the design is recorded in [doc/adr/](doc/adr/) and
 
 ### 0.1: Concept and Goals Started. November 2026
 
-Allium began on 2026-11-16 as a design effort. The repo started with
-doc skeletons, and `doc/background.md` grew the thesis, the
-terminology and the goal: an open source network controller with
-clean abstractions, focused first on SONiC switches. The design
-documents in `doc/` remain the source of the project's direction.
+Allium began on 2026-11-16 as a design effort, starting with skeletons
+in `doc/`.
 
