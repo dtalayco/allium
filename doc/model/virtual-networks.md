@@ -188,7 +188,7 @@ default network through `leaf1`'s gateway. Today nothing states it.
 
 ## Endpoints: Identity, Attachment and Binding
 
-`vn-use-cases.md`, Case 2, found that in current designs group
+`vn-use-cases.md`, Case 3, found that in current designs group
 membership follows a person's identity, not the port they plug into.
 That finding reaches further than campus networks, and should inform
 the schema directly.
@@ -336,7 +336,7 @@ their own. Candidates:
 
 * **Time to admit.** From link up (or association) to a reachable,
   correctly classified endpoint, broken into steps 2 to 7 above. For
-  Case 4 in `vn-use-cases.md`, the same measure is time to provision
+  Case 5 in `vn-use-cases.md`, the same measure is time to provision
   a job's network.
 * **Admission outcomes.** Success and failure rates by reason; time
   spent in a fallback network.
@@ -416,6 +416,7 @@ part of defining it.
 | VRF-lite | Interface or sub-interface | A sub-interface per network on each Link | Routing table | A routing protocol per VRF, or static |
 | EVPN-VXLAN | Port or VLAN at the leaf | VXLAN VNI, between VTEPs | Bridge domain and VRF | BGP EVPN |
 | SRv6 L3VPN | Interface bound to a VRF | SRv6 SID, between edge routers | Routing table | BGP VPN with route targets |
+| SRv6 source routing (MRC) | The NIC, per packet (Entropy Value) | uSID list in the outer address | None: static SID entries only | An orchestrator, statically |
 | Group tags | Identity | Group tag | None: policy only | A policy server |
 | ACL partition | Port | Nothing | Filters | None |
 | Linux namespaces | Namespace | Nothing, inside one host | Namespace table, bridge | The kernel, or CNI |
@@ -433,7 +434,7 @@ With a tag, both ends of the Link must agree: a link contract. With
 encapsulation, only the tunnel's endpoints must agree, and the
 Devices between them see only the outer packet. That is a *tunnel
 contract*, across a path through another network, which
-`model/composition.md` does not have yet (`vn-use-cases.md`, Case 3).
+`model/composition.md` does not have yet (`vn-use-cases.md`, Case 4).
 
 ## Uniform Functions or Recipes?
 
@@ -503,7 +504,7 @@ host Driver (#60, ADR-0002). The prize is migration. If membership is
 defined at the POP, moving a container from one server to several
 changes the realization but not the intent, and the move is
 transparent to the network model (`vn-use-cases.md`, "Other
-Candidates"). Case 4 there adds a second reason: with GPU-level
+Candidates"). Case 5 there adds a second reason: with GPU-level
 isolation or overlay termination on a DPU, membership is decided
 inside the server.
 
@@ -529,7 +530,7 @@ In M4, `leaf1`'s VLAN interface together with the fabric's BGP was an
 implicit connector from `blue` to everything else.
 
 **Nest.** A network inside another: L2 segments inside a tenant VRF,
-groups inside a VRF (`vn-use-cases.md`, Cases 2 and 3). The inner
+groups inside a VRF (`vn-use-cases.md`, Cases 3 and 4). The inner
 networks inherit the outer one's isolation and add their own.
 
 **Stack.** A network realized over another. An overlay's Links are
@@ -570,6 +571,11 @@ the top of the hierarchy. It is one distributor among several, and the
 verifier of all of them. Policy is the top. This fits P-21's leaning
 (protocols for base reachability, Allium for policy and
 verification).
+
+MRC over SRv6 (`vn-use-cases.md`, Case 1) is the other extreme: no
+routing protocol in the fabric at all, and an orchestrator as the
+only distributor. The split still holds, with one distributor, and
+the verifier matters more because nothing else checks it.
 
 Some things sit beside the controller rather than under it. External
 BGP peering is an *edge connector* to a domain Allium does not manage,
@@ -632,7 +638,7 @@ Read these before cutting proposals:
   and protected?
 * Are the six function classes enough? Treatment is left out on
   purpose. Should it stay out?
-* Is a group (Case 2's group tags) a Virtual Network, or something
+* Is a group (Case 3's group tags) a Virtual Network, or something
   that attaches to one?
 * Can claims be checked over functions alone, or does the checker
   need each mechanism's details?
@@ -665,8 +671,8 @@ Read these before cutting proposals:
 
 2. Carry the cases in `vn-use-cases.md` through definition,
    realization, checks and the UI, on paper, starting with Case 1
-   (sonic-lab) and Case 3 (EVPN-VXLAN). Where the ideas strain is the
-   finding.
+   (MRC over SRv6), then Case 2 (sonic-lab) and Case 4 (EVPN-VXLAN).
+   Where the ideas strain is the finding.
 3. Analyze the other candidates there, starting with containers that
    move from one server to two.
 4. Write the prior-art section for Virtual Networks first (Phase 1).
@@ -680,7 +686,7 @@ Read these before cutting proposals:
    composition check.
 6. An isolation run on sonic-lab's SRv6 L3VPN: bind a host-facing
    port to `Vrf100` and measure reachability to and from the host
-   network (`vn-use-cases.md`, Case 1).
+   network (`vn-use-cases.md`, Case 2).
 7. Namespace discovery in #60: the host Driver reads namespaces and
    veth pairs, read-only, after the lab privilege check.
    A binding check goes with it: list what binding state the SONiC
@@ -690,5 +696,12 @@ Read these before cutting proposals:
 8. Reframe M6 as P-28's third-question test: one intent for `blue`,
    two realizations (a VLAN on one leaf, and the SRv6 L3VPN that
    sonic-lab already provides), the same claims verified both times.
+9. A path-catalog spike for Case 1, with no MRC NICs: compute the
+   uSID lists between leaf pairs from Discovered State, trace each
+   one through the switches' SID configuration, pin one host route
+   per path, and show that Allium predicts which paths a Link
+   failure or a drain breaks. First check that the lab image
+   supports uSIDs with static SIDs.
 
 Steps 2, 5 and 6 are cheap and say early whether the ideas hold.
+Step 9 is the most interesting to people outside the project.

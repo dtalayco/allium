@@ -22,12 +22,206 @@ Each case follows the same outline:
 * **Functions.** The case broken into the function classes.
 * **What Allium must express**, and **questions** the case raises.
 
-Five cases are analyzed: sonic-lab as it is built, the enterprise
-split into functional groups, an EVPN-VXLAN underlay and overlay, a
-multi-tenant AI cluster, and endpoints that move between Wi-Fi and
-cellular access. Shorter candidates follow at the end.
+Six cases are analyzed: MRC over SRv6 in an AI training fabric,
+sonic-lab as it is built, the enterprise split into functional
+groups, an EVPN-VXLAN underlay and overlay, a multi-tenant AI
+cluster, and endpoints that move between Wi-Fi and cellular access.
+Shorter candidates follow at the end.
 
-## Case 1: sonic-lab As Built
+Case 1 comes first on purpose. It is current, it runs in production
+at the largest scale, and it inverts the usual picture: the fabric
+holds almost no state, and the path is chosen at the edge. If
+Allium's ideas help there, they are worth more than a better way to
+configure L3 routing.
+
+## Case 1: MRC Over SRv6 in an AI Training Fabric
+
+### What it is
+
+**MRC (Multipath Reliable Connection)** is an RDMA transport for
+large AI training clusters. It extends RoCEv2's Reliable Connection
+(RC) so that one connection (one queue pair) sprays its packets over
+many paths at once, instead of being pinned to one path by an ECMP
+hash. It was developed by AMD, Broadcom, Intel, Microsoft, NVIDIA and
+OpenAI, is published as an open specification under the Open Compute
+Project (OCP), and runs in production in OpenAI's and Microsoft's
+largest training clusters. It borrows ideas from Ultra Ethernet
+Transport. The mechanisms that matter here, from the MRC paper (see
+Sources):
+
+* Each packet carries an *Entropy Value* (EV), and the sender varies
+  it from packet to packet. The EV selects the path.
+* The NIC tracks each EV's health (good, skipped, denied, or assumed
+  bad), from loss, ECN marks, delay, packet trimming and probes. Only
+  good EVs carry traffic. A failed path is dropped from use in
+  microseconds, by the NIC alone.
+* A multi-port NIC divides its EVs among its ports, one per plane in
+  a multi-plane fabric.
+* EV sets and congestion-control settings are *profiles*, set up
+  through a privileged control interface and bound to a queue pair
+  when it is created.
+
+**SRv6 makes the EV an explicit path.** The IETF draft "SRv6 for
+Deterministic Path Placement in AI Backends" describes the fabric
+side:
+
+* Every switch has a micro-SID (uSID) with the uN behavior. In the
+  draft's example the block is `5f00:0::/32`, and switch N owns
+  `5f00:0:0N00::/48`: Leaf1 is `5f00:0:0100::/48`, Spine5 is
+  `5f00:0:0500::/48`.
+* The NIC writes the whole path, one uSID per switch hop, into the
+  outer IPv6 destination address. GPU1 to GPU3 through Leaf1, Spine5
+  and Leaf3 is `5f00:0:0100:0500:0300::`. Each switch shifts its own
+  uSID off and forwards on the next: after Leaf1 the address is
+  `5f00:0:0500:0300::`, after Spine5 `5f00:0:0300::`. The last leaf
+  removes the outer header and delivers the inner packet.
+* One address holds up to six uSIDs, enough for leaf, spine,
+  super-spine, spine, leaf. No segment routing header is needed.
+* The switches are provisioned statically at day 0. **No routing
+  protocol runs in the fabric**: the draft disables dynamic routing,
+  and the cited production fabric removed BGP.
+* An orchestrator discovers the topology and the uSIDs, provisions
+  the switches, and gives each NIC the topology. After that, choosing
+  or changing a path needs no signaling to the fabric.
+
+The uSID list is the *edge label stack*: the sender builds it, and
+every switch on the path reads it.
+
+### A specific example
+
+A training fabric with two planes. Each plane is a two-tier Clos
+with four leaves (`L1` to `L4`) and two spines (`S5`, `S6`). Each GPU
+server's NIC has one port in each plane. Job `j42` runs on the
+servers behind `L1` and `L3`.
+
+Within one plane, the paths from a `L1` server to a `L3` server are:
+
+| Path | Outer destination address | Links used |
+|---|---|---|
+| via `S5` | `5f00:0:0100:0500:0300::` | `L1`–`S5`, `S5`–`L3` |
+| via `S6` | `5f00:0:0100:0600:0300::` | `L1`–`S6`, `S6`–`L3` |
+
+With two planes, one queue pair has four disjoint paths. A real
+fabric has tens of spines and thousands of paths per leaf pair.
+
+What has to be consistent for this to work:
+
+1. Each switch's static uSID entries, and its local Link to each
+   neighbor named in a path.
+2. The cabling: that `L1`'s port toward `S5` really reaches `S5`.
+3. The topology each NIC was given, from which it builds uSID lists.
+4. The ingress policy at each leaf: which sources may send packets
+   addressed in `5f00::/32`.
+
+Each lives in a different place, and nothing in the data path checks
+one against another. A recabled port, or a switch whose SID was
+renumbered, leaves the NICs building lists that no longer mean what
+they think. The NICs then find out one path at a time, through loss.
+The draft does not say how the NICs' view and the switches' state are
+kept consistent, or what happens when they are not. That is the gap
+Allium could fill.
+
+### How it relates to Allium
+
+**Visibility of the label stacks.** Allium holds the Intended
+topology, the Discovered Links and every switch's configuration, so
+it can compute the *path catalog*: for each leaf pair and plane, the
+uSID lists and the Links each one uses. The UI shows, for any two
+servers or any job, the paths they can use and what each one
+crosses. Today this lives inside NICs and an orchestrator, where an
+operator cannot see it.
+
+**Verification before traffic finds the problem.** Each catalog path
+is a trace in `model/composition.md`'s sense: start at the sending
+leaf, apply each switch's SID function to the address, follow the
+Link, and check that the packet is delivered to the right port. Most
+of the claims are static:
+
+| Claim | Class |
+|---|---|
+| Every switch has the uSID the catalog assigns it, and no other switch has it | Local, then across the fabric |
+| Each hop in every path crosses a Link that exists and is up | Link contract, against Discovered State |
+| Every catalog path is delivered to the named destination | Path |
+| Paths given to different EVs share no Link (spray diversity) | Path or ensemble |
+| No path crosses from one plane to another | Path |
+| Between any two leaves, at least N disjoint paths survive any single failure | Ensemble |
+| Only backend NICs can send into `5f00::/32` (the draft's security advice) | Local at each leaf, then path |
+
+**Visibility of path health.** Every NIC knows which of its paths it
+has denied. Gathered across NICs (through the host Driver, ADR-0002),
+those verdicts point at Links: if every NIC that denies a path
+through `S5`–`L3` is denied only there, that Link is suspect even
+when its counters look clean. This is the gray failure that switch
+telemetry alone misses, and a direct case of the thesis: behavior
+that no single Device shows.
+
+**Control.** Allium decides what goes in the catalog:
+
+* *Drain.* Before maintenance on `S5`, remove its paths from the
+  catalog and confirm the NICs stopped using them, instead of letting
+  each NIC discover the outage through loss.
+* *Allocation.* uSIDs are identifiers allocated across the fabric,
+  like VNIs and VLAN IDs (Case 4). Allium owns the allocation and
+  renders the static switch entries.
+* *Path sets per job or tenant.* Give `j42` its own planes or
+  spines, or keep two tenants on disjoint spines, by handing each
+  only part of the catalog. Isolation then rests on which uSID lists
+  a NIC may build, plus ingress filters, not on separate tables in
+  the switches.
+
+### Virtual networks already present
+
+* **The backend fabric** is one network whose *carry* function is a
+  source route. Its members are NIC ports.
+* **A plane** is a disjoint network, stacked under the same members.
+* **A job's or tenant's path set** is a network defined by
+  membership plus allowed paths, rather than by a table. This is a
+  shape the other cases do not have.
+
+### Functions
+
+| Function | Backend fabric with MRC and SRv6 |
+|---|---|
+| Classify | The NIC: a queue pair bound to an EV profile, each EV mapped to a path |
+| Carry | The uSID list in the outer destination address |
+| Separate | None in the switches: they hold only static SID entries |
+| Distribute | The orchestrator, statically. No routing protocol |
+| Interconnect | None inside the backend |
+| Enforce | Ingress filters on who may send SRv6; which paths a NIC is given |
+
+### What Allium must express
+
+* A Virtual Network whose path set is part of its definition, chosen
+  at the edge. Path choice is usually a Device decision; here it is
+  an endpoint decision, and it is part of Treatment.
+* A controller that is the *only* distributor of reachability (see
+  "Route Distribution" in `virtual-networks.md`). The fabric has no
+  routing protocol to fall back on.
+* Claims about path diversity and disjointness, not only reachability.
+* Health reported by endpoints (NIC path verdicts), correlated with
+  Links.
+* A recipe ("MRC over static SRv6 uSIDs") with strong platform
+  requirements: uN with the NEXT-CSID flavor on every switch, and
+  MRC NICs.
+
+### Questions
+
+* **Can the lab show it without MRC NICs?** sonic-lab already
+  installs static seg6 routes on hosts (Case 2). A host can pin one
+  route per path with an explicit segment list, so the lab could
+  test the catalog, the claims and drain with ping and no new
+  transport. Open: does the lab's SONiC image support uSID (uN,
+  NEXT-CSID) with static SIDs and no BGP, and can the lab's Linux
+  hosts encapsulate with a compressed list?
+* Who owns the catalog: Allium, or an orchestrator that Allium
+  verifies? The second fits P-21's leaning (Allium for policy and
+  verification).
+* How often does the catalog change, and how are NICs updated
+  without disrupting running jobs?
+* Is per-job path assignment useful, or does it waste the spraying
+  that gives MRC its resilience?
+
+## Case 2: sonic-lab As Built
 
 ### What it is
 
@@ -134,7 +328,7 @@ one name and derive the rest as realization output.
   `config vlan del`). See "Uniform Functions or Recipes?" in
   `virtual-networks.md`.
 
-## Case 2: Functional Separation in an Enterprise
+## Case 3: Functional Separation in an Enterprise
 
 ### What it is
 
@@ -189,7 +383,7 @@ traffic between VRFs passes the firewall.
 * A *connector* that is a firewall, with its own policy.
 * Isolation within a single routing table (micro segmentation), which
   is the same shape as the host network and the infrastructure
-  network in Case 1.
+  network in Case 2.
 * Members named by identity, with the port as only the attachment
   point.
 
@@ -221,14 +415,14 @@ designs it lands in a restricted group for that reason.
 * Is campus in scope at all? `requirements.md` aims at AI and data
   center deployments. The pattern still matters there: the tenant
   persona (UC-04) and delegation (R-042) are macro segmentation, and
-  per-job isolation is micro segmentation (Case 4).
+  per-job isolation is micro segmentation (Case 5).
 * Group tags are a policy mechanism, not a forwarding one. Does
   "Virtual Network" cover them, or is a group something else that
   attaches to a Virtual Network?
 * Identity-based classification needs an identity source (RADIUS, a
   directory). Allium would consume it, not own it.
 
-## Case 3: An EVPN-VXLAN Underlay and Overlay
+## Case 4: An EVPN-VXLAN Underlay and Overlay
 
 ### What it is
 
@@ -303,12 +497,12 @@ network's Links are paths through the underlay network. This is the
 ### Questions
 
 * Does `docker-sonic-vs` forward VXLAN in its data plane? If not, the
-  lab case for encapsulation is Case 1's SRv6 L3VPN, which does work.
+  lab case for encapsulation is Case 2's SRv6 L3VPN, which does work.
 * Symmetric and asymmetric IRB give the same connectivity with
   different realizations. Is the choice a recipe parameter, or does
   it surface in intent?
 
-## Case 4: A Multi-Tenant AI Cluster
+## Case 5: A Multi-Tenant AI Cluster
 
 ### What it is
 
@@ -338,6 +532,10 @@ combines things the other cases keep apart:
   deleted by a scheduler is the automation persona's use case.
 * **Several fabrics, one tenant.** A tenant spans the front-end,
   storage and GPU networks, with different realizations on each.
+* **The GPU back end may not route at all.** Case 1 is a GPU back
+  end with static SRv6 and paths chosen by the NIC. There, tenant
+  isolation by VRF and VNI gives way to path sets and ingress
+  filters.
 
 ### Questions
 
@@ -347,7 +545,7 @@ combines things the other cases keep apart:
   Network, and how are they verified on a lab that does not model
   queuing (`docker-sonic-vs`)?
 
-## Case 5: Endpoints That Move Between Wi-Fi and Cellular
+## Case 6: Endpoints That Move Between Wi-Fi and Cellular
 
 ### What it is
 
@@ -446,10 +644,10 @@ Not yet analyzed:
 
 | Function | Values seen |
 |---|---|
-| Classify | Port; VLAN tag; address pool; VRF binding; identity; process or namespace |
-| Carry | Nothing; 802.1Q tag; VXLAN VNI; SRv6 SID; group tag |
-| Separate | Bridge domain; routing table; prefix filter; policy only |
-| Distribute | Flood and learn; eBGP; BGP EVPN; BGP VPN; RADIUS and a policy server |
+| Classify | Port; VLAN tag; address pool; VRF binding; identity; process or namespace; the NIC, per packet |
+| Carry | Nothing; 802.1Q tag; VXLAN VNI; SRv6 SID; uSID list (a source route); group tag |
+| Separate | Bridge domain; routing table; prefix filter; policy only; nothing in the switches (path sets) |
+| Distribute | Flood and learn; eBGP; BGP EVPN; BGP VPN; RADIUS and a policy server; an orchestrator, statically |
 | Interconnect | IRB or anycast gateway; route leaking; firewall; border leaf |
 | Enforce | ACL; firewall policy; group policy matrix |
 
@@ -457,26 +655,52 @@ Three relations between networks appear in every case except the
 simplest: **nesting** (segments inside a tenant, groups inside a
 VRF), **connection** (gateways, firewalls) and **stacking** (an
 overlay over an underlay). Isolation inside a single routing table,
-kept by filters alone, appears in Cases 1 and 2. That kind of
+kept by filters alone, appears in Cases 2 and 3. That kind of
 isolation is the hardest to check.
 
 How an endpoint's identity is bound to the network, case by case:
 
 | Case | Identity | Attachment point | Address from | Binding enforced by |
 |---|---|---|---|---|
-| 1. sonic-lab | None: the address is the identity | Leaf port | Script, from `addressing.txt` | Nothing |
-| 2. Enterprise | Certificate or MAC address | Access port | DHCP | Snooping and source guard, if on |
-| 3. EVPN-VXLAN | Port or VLAN | Leaf (VTEP) | Host configuration or DHCP | EVPN learning; MAC mobility |
-| 4. AI cluster | Tenant or job, from a scheduler | Leaf port, or a DPU | IPAM | Leaf or DPU configuration |
-| 5. Wi-Fi and 5G | Certificate, or SIM | Access point, or base station | DHCP, or the 5G SMF | Snooping on Wi-Fi; the session on 5G |
+| 1. MRC over SRv6 | NIC port, and the job's EV profile | Leaf port | The orchestrator or IPAM | Leaf ingress filters on SRv6 sources |
+| 2. sonic-lab | None: the address is the identity | Leaf port | Script, from `addressing.txt` | Nothing |
+| 3. Enterprise | Certificate or MAC address | Access port | DHCP | Snooping and source guard, if on |
+| 4. EVPN-VXLAN | Port or VLAN | Leaf (VTEP) | Host configuration or DHCP | EVPN learning; MAC mobility |
+| 5. AI cluster | Tenant or job, from a scheduler | Leaf port, or a DPU | IPAM | Leaf or DPU configuration |
+| 6. Wi-Fi and 5G | Certificate, or SIM | Access point, or base station | DHCP, or the 5G SMF | Snooping on Wi-Fi; the session on 5G |
 
-Only Cases 2 and 5 have an identity separate from the port or the
+Only Cases 3 and 6 have an identity separate from the port or the
 address. In the data center cases the port is the identity, and the
 binding rests on cabling and configuration being right. That is
-where Allium's checks already apply. Case 1 binds nothing: any host
+where Allium's checks already apply. Case 2 binds nothing: any host
 can use any address in the pools.
 
 ## Sources
+
+MRC and SRv6 (Case 1):
+
+* Sohan et al. (AMD, Broadcom, Intel, Microsoft, NVIDIA, OpenAI),
+  [The Multipath Reliable Connection (MRC) Transport](https://arxiv.org/abs/2606.18170),
+  arXiv 2606.18170, 2026: the transport, Entropy Values, path health,
+  congestion control, and the OCP specification it describes.
+* Araujo et al. (OpenAI, Microsoft), [Resilient AI Supercomputer Networking using MRC and SRv6](https://arxiv.org/abs/2605.04333),
+  arXiv 2605.04333, 2026; also on [OpenAI's site](https://cdn.openai.com/pdf/resilient-ai-supercomputer-networking-using-mrc-and-srv6.pdf).
+  Production experience with MRC and static SRv6. Not yet read in
+  full for this note.
+* Filsfils, Camarillo et al., [SRv6 for Deterministic Path Placement in AI Backends](https://datatracker.ietf.org/doc/html/draft-filsfils-srv6ops-srv6-ai-backend-04),
+  draft-filsfils-srv6ops-srv6-ai-backend-04, June 2026: the uSID
+  encoding, static provisioning and the orchestrator. An individual
+  Internet-Draft, not a standard; later revisions exist.
+* OpenAI, [MRC supercomputer networking](https://openai.com/index/mrc-supercomputer-networking),
+  and AMD, [Next Gen Networking Transport for Large Scale AI Training](https://www.amd.com/en/blogs/2026/next-gen-networking-transport-for-large-scale-ai-training.html):
+  announcements.
+* Netdev 0x1A, [Resilient AI Supercomputer Networking using MRC and SRv6](https://netdevconf.info/0x1A/sessions/talk/resilient-ai-supercomputer-networking-using-mrc-and-srv6.html):
+  the talk.
+* Background: Microsoft Research's [MP-RDMA](https://www.microsoft.com/en-us/research/?p=494123)
+  (NSDI 2018), earlier multipath RDMA; RFC 9800 (compressed SRv6
+  SIDs, the NEXT-CSID flavor behind uSIDs).
+
+Other cases:
 
 * sonic-lab: `tgen/README.md` and `tgen/internal/writer/writer.go`,
   upstream `main` at `e2c73c7`.
@@ -486,7 +710,6 @@ can use any address in the pools.
 * Juniper validated design, [campus fabric IP Clos with VXLAN-GBP microsegmentation](https://juniper.net/documentation/us/en/software/jvd/jvd-campus-fabric-ipclos-microsegmentation-vxlan-gbp/jvd-campus-fabric-ipclos-microsegmentation-vxlan-gbp.pdf).
 * Juniper, [EVPN/VXLAN GPU Backend Fabric – GPU Multitenancy](https://www.juniper.net/documentation/us/en/software/jvd/jvd-ai-dc-evpn-multitenancy/evpnvxlan_gpu_backend_fabric_gpu_multitenancy.html).
 * Cisco blog, [tenant-aware to job-aware isolation in shared AI clusters](https://blogs.cisco.com/datacenter/from-tenant-aware-to-job-aware-scaling-shared-ai-clusters-with-cisco-nexus-one).
-
 * IETF, [RFC 7039: Source Address Validation Improvement (SAVI) Framework](https://www.rfc-editor.org/rfc/rfc7039),
   and [RFC 6620: FCFS SAVI](https://www.rfc-editor.org/info/rfc6620):
   binding addresses to anchors.
