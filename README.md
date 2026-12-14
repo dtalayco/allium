@@ -10,8 +10,12 @@ philosophy are outlined in [the background
 document](https://github.com/dtalayco/allium/blob/main/doc/background.md)
 in the doc directory of this repo.
 
-The proof of concept lives in [`poc/`](poc/README.md), and its README
+A proof of concept lives in [`poc/`](poc/README.md), and its README
 has a quick start guide.
+
+The project is in brainstorming mode, gathering data in
+[virtual network notes](doc/model/virtual-networks.md) and
+[use case identification and prioritization](doc/model/vn-use-cases.md).
 
 ## Overview
 
@@ -61,6 +65,10 @@ controller was built in `poc/` against the
 Milestones are denoted M0, M1, etc. A link heat map is rendered
 through the web interface and an initial virtual network creation
 tab is given.
+
+<p align="center">
+  <img src="doc/image/poc1.png" alt="POC screenshot" width="400">
+</p>
 
 The findings live in [doc/poc-notes/](doc/poc-notes/) (one note per
 milestone, plus the matrix evidence), [verify/ledger.tsv](verify/ledger.tsv)
